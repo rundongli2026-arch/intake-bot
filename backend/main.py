@@ -19,7 +19,7 @@ from intake import engine, llm
 from intake.export import export_dict
 from intake.parser import ParseError, parse_docx
 from intake.report import build_report, render_docx, render_markdown
-from intake.rules import applies, classify_reply_meta, gaps, progress
+from intake.rules import add_missing_fields, applies, classify_reply_meta, gaps, progress
 from intake.schema import load_schema
 from intake.state import IntakeState
 
@@ -46,7 +46,9 @@ def _load(sid: str) -> IntakeState:
     p = _path(sid)
     if not p.exists():
         raise HTTPException(404, "Session not found")
-    return IntakeState.model_validate_json(p.read_text(encoding="utf-8"))
+    st = IntakeState.model_validate_json(p.read_text(encoding="utf-8"))
+    add_missing_fields(st, schema)
+    return st
 
 
 def _save(sid: str, st: IntakeState) -> None:

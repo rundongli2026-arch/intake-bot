@@ -110,6 +110,15 @@ def build_state(parsed: dict, schema: Schema, form_name: str = "") -> IntakeStat
     return st
 
 
+def add_missing_fields(st: IntakeState, schema: Schema) -> None:
+    """A session saved before a field was added to the schema gets that field from its stored form answers."""
+    if all(f.id in st.fields for f in schema.fields):
+        return
+    fresh = build_state(st.form_answers, schema, st.form_name)
+    for fid, fs in fresh.fields.items():
+        st.fields.setdefault(fid, fs)
+
+
 def _derive_heuristics(st: IntakeState, parsed: dict) -> None:
     def setd(fid, val):
         if fid in st.fields and val is not None:

@@ -80,6 +80,22 @@ def test_conditional_answer_on_form_is_not_called_not_applicable(schema, samples
     assert "Capital call terms" not in [n["label"] for n in r["not_applicable"]]
 
 
+def test_session_saved_before_new_fields_still_gets_a_full_report(schema, samples):
+    from intake.rules import add_missing_fields
+    p = next(p for p in samples if "Exemplar_3" in p.name)
+    parsed = parse_docx(p)
+    st, _ = engine.start(parsed, p.name, schema, use_llm=False)
+    engine.handle(st, schema, "Let's go with Massachusetts.", use_llm=False)
+    gaps_before, items_before = [f.id for f in gaps(st, schema)], list(st.attorney_items)
+    for f in schema.fields:
+        if f.tier == "record":
+            del st.fields[f.id]
+    add_missing_fields(st, schema)
+    assert [f.id for f in gaps(st, schema)] == gaps_before and st.attorney_items == items_before
+    assert st.fields["formation_state"].source.startswith("chat:")   # existing answers untouched
+    _assert_nothing_lost(parsed, st, schema, p.name)
+
+
 def test_record_fields_never_change_the_chat(schema, samples):
     for p in samples:
         st, _ = engine.start(parse_docx(p), p.name, schema, use_llm=False)
