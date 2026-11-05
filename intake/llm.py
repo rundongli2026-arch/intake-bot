@@ -25,8 +25,10 @@ class LLMError(Exception):
 def load_api_key() -> str:
     for p in KEY_PATHS:
         if p.exists():
-            for line in p.read_text(encoding="utf-8").strip().splitlines():
+            for line in p.read_text(encoding="utf-8-sig").strip().splitlines():
                 line = line.strip()
+                if line.startswith("#"):
+                    continue
                 if line.startswith("OPENAI_API_KEY="):
                     line = line.split("=", 1)[1].strip().strip('"').strip("'")
                 if line:

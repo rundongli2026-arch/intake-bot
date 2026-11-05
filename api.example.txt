@@ -1,4 +1,5 @@
-# 把下面一行替换成你自己的 key，另存为 api.txt（放在 intake-bot 或其上一级目录）
-# 两种格式都可以：
+# You normally don't need this file: run "python start.py" and paste your key when asked.
+# To set the key by hand, save a copy of this file as api.txt (next to this file or one folder up).
+# Lines starting with # are ignored. Either format works:
 sk-your-key-here
 # OPENAI_API_KEY=sk-your-key-here
