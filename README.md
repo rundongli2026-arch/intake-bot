@@ -145,7 +145,7 @@ Run these with the virtual environment active (see Manual setup):
 python -m pytest -q
 ```
 
-28 tests, no API calls: parsing, checkboxes, blanks, conditional applicability, skipping sections 4/5 for single-member LLCs, already-formed triggers, ordering, attorney referral, allow-list checks, offline conversations finishing for all 5 samples, and report generation.
+34 tests, no API calls: parsing, checkboxes, blanks, conditional applicability, skipping sections 4/5 for single-member LLCs, already-formed triggers, ordering, attorney referral, allow-list checks, offline conversations finishing for all 5 samples, report generation, and a check that every answer on the form appears in the report.
 
 ## Known limitations and open items for the attorney team
 

@@ -18,6 +18,7 @@ def export_dict(st: IntakeState, schema: Schema) -> dict:
             {
                 "id": f.id, "label": f.label, "section": schema.section_by_id[f.section]["title"],
                 "tier": f.tier, "origin": f.origin, "applicable": applies(f, st, schema) if f.tier not in ("derived", "off") else None,
+                "form_sources": f.source, "applies_if": f.applies_if,
                 **st.fields[f.id].model_dump(exclude={"id"}),
             }
             for f in schema.fields

@@ -65,7 +65,7 @@ def _client_questions(text: str) -> list[str]:
 
 def apply_open_wording(st: IntakeState, schema: Schema, f: FieldDef, fs: FieldState, form_label: str) -> None:
     """通用规则：已填的文字里出现"未定/求建议"短语 -> undecided；客户的问句记进交律师清单。"""
-    if fs.status != "filled" or f.tier == "off":
+    if fs.status != "filled" or f.tier in ("off", "record"):
         return
     text = str(fs.evidence or fs.value or "")
     m = (schema.undecided_re and schema.undecided_re.search(text)) or (schema.advice_re and schema.advice_re.search(text))
@@ -294,6 +294,11 @@ COVERED = re.compile(
     r"\bsee (my |the )?(form|questionnaire|above)\b", re.I)
 
 
+# Reply to the closing question that adds nothing ("No, thanks"); anything else is a request to the attorney.
+NOTHING_TO_ADD = re.compile(r"^\W*(no|nope|none|nothing|n/?a|not really|that's (it|all)|all good)\b"
+                            r"(?!.*\b(but|except|however|whether|how|what|should)\b).{0,40}$", re.I)
+
+
 def classify_reply_meta(text: str) -> str | None:
     """导航/无内容/"表里写过"：规则优先判定，不交给模型。"""
     if GO_BACK.search(text):
@@ -327,6 +332,10 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
     fs = st.fields[field_id]
     f = schema.by_id[field_id]
     src = f"chat:turn{st.turn}"
+    if field_id == "open_items" and kind in ("answered", "undecided") and not NOTHING_TO_ADD.search(text.strip()):
+        item = f"Client question: {text.strip()}"
+        if item not in st.attorney_items:
+            st.attorney_items.append(item)
     for q in _client_questions(text):                       # 回答里顺带的问句（"Is that right?"）记给律师
         item = f"Client question ({f.label}): {q}"
         if item not in st.attorney_items:

@@ -10,7 +10,7 @@ import yaml
 
 DEFAULT_SCHEMA = Path(__file__).resolve().parent.parent / "config" / "field_schema.yaml"
 TIER_ORDER = {"required": 0, "conditional": 1, "once": 2}
-TIERS = ("required", "conditional", "once", "derived", "off")
+TIERS = ("required", "conditional", "once", "derived", "off", "record")
 
 
 @dataclass

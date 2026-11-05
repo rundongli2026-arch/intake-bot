@@ -69,7 +69,7 @@ def _view(sid: str, st: IntakeState, warnings: list[str] | None = None, changed:
     for sec in schema.sections:
         rows = []
         for f in schema.fields:
-            if f.section != sec["id"] or f.tier in ("derived", "off"):
+            if f.section != sec["id"] or f.tier in ("derived", "off", "record"):
                 continue
             fs = st.fields[f.id]
             rows.append({"id": f.id, "label": f.label, "tier": f.tier, "status": fs.status,

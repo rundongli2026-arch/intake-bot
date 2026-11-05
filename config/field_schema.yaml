@@ -166,6 +166,12 @@ fields:
     applies_if: {field: already_formed, eq: true}
     description: Documents already filed with the Secretary of State or another agency, and when.
     question: Since the LLC already exists, which documents have been filed with the Secretary of State or another agency so far (for example the certificate of organization or annual reports)?
+  # tier: record = shown in the report whenever the form has an answer; never asked in chat
+  - id: entity_type
+    section: 1
+    label: Entity type
+    tier: record
+    source: A07
 
   # ---------- 2 Management ----------
   - id: management_structure
@@ -508,6 +514,16 @@ fields:
     source: G01
     description: Existing documents the client can provide (term sheets, licences, leases, contracts, agreements). This demo only lists them; no uploads.
     question: Are there existing documents we should know about - for example term sheets, investor commitments, licences, leases, major contracts or other agreements? (Just list them for now.)
+  - id: key_stakeholders
+    section: 7
+    label: Owners and key stakeholders
+    tier: record
+    source: F01
+  - id: decision_makers
+    section: 7
+    label: Directors, managers, officers and decision-makers
+    tier: record
+    source: F02
 
   # ---------- 8 Wrap-up ----------
   - id: open_items
@@ -516,3 +532,8 @@ fields:
     tier: once
     origin: molly
     question: Lastly, are there any other items still undecided that you'd like the attorney to advise on?
+  - id: other_information
+    section: 8
+    label: Other information from the client
+    tier: record
+    source: H03

@@ -219,3 +219,25 @@ def test_followup_template_contains_real_question(schema, samples):
     q = question_for(schema.by_id["contributions"], st.fields["contributions"], st)
     assert "Would you like to decide it now" not in q
     assert schema.by_id["contributions"].question in q and "leave it for the attorney" in q
+
+
+def test_closing_question_reply_goes_to_attorney(schema, samples):
+    from intake.export import export_dict
+    from intake.report import build_report, render_markdown
+    st = _state(schema, samples, 3)
+    reply = "Yes, whether Grant's 50,000 should be a loan or equity."
+    record_reply(st, schema, "open_items", reply, "answered")
+    assert f"Client question: {reply}" in st.attorney_items
+    report = render_markdown(build_report(export_dict(st, schema)))
+    assert reply in report.split("## 3.")[0]
+
+
+def test_closing_question_with_nothing_to_add_is_not_flagged(schema, samples):
+    for reply in ("No", "No, thanks.", "Nothing else", "None", "That's all, thank you"):
+        st = _state(schema, samples, 3)
+        before = list(st.attorney_items)
+        record_reply(st, schema, "open_items", reply, "answered")
+        assert st.attorney_items == before, reply
+    st = _state(schema, samples, 3)
+    record_reply(st, schema, "open_items", "No, but what about the loan?", "answered")
+    assert any("what about the loan" in x for x in st.attorney_items)

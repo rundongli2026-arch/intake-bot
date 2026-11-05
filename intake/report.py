@@ -47,9 +47,45 @@ def _source_text(src: str | None) -> str:
     return src
 
 
+def _flat(s) -> str:
+    return " ".join(str(s or "").split())
+
+
+def _form_answer(q: dict) -> str:
+    """A question's full answer on the form: ticked options plus any written text."""
+    checked = ", ".join(q.get("checked") or [])
+    return " — ".join(x for x in (checked, (q.get("answer") or "").strip()) if x)
+
+
+def _details(f: dict, answers: dict) -> str:
+    """The row's evidence, plus any form answer not already visible in the row. Never truncated."""
+    value = _flat(_val(f["value"]))
+    evidence = (f.get("evidence") or "").strip()
+    parts = [evidence] if evidence and _flat(evidence) not in value else []
+    shown = value + " " + " ".join(_flat(p) for p in parts)
+    for qid in f.get("form_sources") or []:
+        text = _form_answer(answers.get(qid) or {})
+        if text and _flat(text) not in shown:
+            parts.append(f"Form {qid}: {text}")
+    return "\n".join(parts)
+
+
+def _na_note(f: dict, by_id: dict) -> str:
+    cond = f.get("applies_if")
+    parent = by_id.get(cond["field"]) if cond else None
+    if parent:
+        return f"Filled on the form although “{parent['label']}” is “{_val(parent['value'])}”. Not followed up in chat."
+    return "Filled on the form although this section was skipped by rules. Not followed up in chat."
+
+
 def build_report(export: dict) -> dict:
-    fields = [f for f in export["fields"] if f["tier"] not in ("derived", "off")]
     by_id = {f["id"]: f for f in export["fields"]}
+    answers = export.get("questionnaire_answers") or {}
+    fields = [f for f in export["fields"] if f["tier"] not in ("derived", "off")
+              and (f["tier"] != "record" or f["value"] not in (None, "", []))]
+
+    def has_content(f):
+        return f["value"] not in (None, "", []) or any(_form_answer(answers.get(q) or {}) for q in f.get("form_sources") or [])
 
     def v(fid):
         return _val(by_id.get(fid, {}).get("value"))
@@ -71,7 +107,7 @@ def build_report(export: dict) -> dict:
                                 "old_source": _source_text(h.get("source")), "new_source": _source_text(f["source"])})
 
     open_items = [f for f in fields if f["status"] in ("missing", "vague", "undecided", "skipped")]
-    na = [f for f in fields if f["status"] == "na"]
+    na = [f for f in fields if f["status"] == "na" and not has_content(f)]
     turns = sum(1 for m in export["transcript"] if m["role"] == "user")
 
     return {
@@ -93,10 +129,12 @@ def build_report(export: dict) -> dict:
                              "reason": attorney_reasons.get(f["label"], "")} for f in attorney_fields],
         "client_questions": client_questions,
         "sections": [{"title": title, "rows": [{
-            "label": f["label"], "tier": f["tier"], "status": STATUS_TEXT[f["status"]], "value": _val(f["value"]),
-            "source": _source_text(f["source"]), "evidence": _one_line(f.get("evidence") or "", 120),
-            "note": _one_line(f.get("note") or "", 120),
-        } for f in rows if f["status"] != "na"]} for title, rows in sections.items()],
+            "label": f["label"], "tier": f["tier"],
+            "status": "On form, not followed up" if f["status"] == "na" else STATUS_TEXT[f["status"]],
+            "value": _val(f["value"]),
+            "source": _source_text(f["source"]), "evidence": _details(f, answers),
+            "note": _na_note(f, by_id) if f["status"] == "na" else _one_line(f.get("note") or "", 120),
+        } for f in rows if f["status"] != "na" or has_content(f)]} for title, rows in sections.items()],
         "changes": changes,
         "open_items": [{"label": f["label"], "section": f["section"], "status": STATUS_TEXT[f["status"]],
                         "value": _val(f["value"])} for f in open_items],
