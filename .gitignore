@@ -1,0 +1,28 @@
+# --- secrets: never commit ---
+api.txt
+api*.txt
+!api.example.txt
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.streamlit/secrets.toml
+
+# --- runtime data (conversation records, exports) ---
+sessions/
+exports/
+
+# --- python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- node (frontend has its own .gitignore too) ---
+node_modules/
+.next/
+
+# --- local scratch ---
+_to_delete/
+docs/screens/

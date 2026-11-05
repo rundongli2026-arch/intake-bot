@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f6f7f4;
+  --sheet: #ffffff;
+  --ink: #1b2430;
+  --ink-2: #4a5563;
+  --ink-3: #8a93a0;
+  --rule: #d9ddd6;
+  --seal: #1f6f5b;
+  --seal-soft: #e3f0ea;
+  --amber: #a86b12;
+  --amber-soft: #fbefd6;
+  --oxblood: #8b2f2f;
+  --oxblood-soft: #f6e3e3;
+  --slate-soft: #e9ecf0;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-seal: var(--seal);
+  --color-seal-soft: var(--seal-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-oxblood: var(--oxblood);
+  --color-oxblood-soft: var(--oxblood-soft);
+  --color-slate-soft: var(--slate-soft);
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, serif;
+}
+
+html { background: var(--paper); }
+body { color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55; }
+h1, h2, h3 { font-family: var(--font-serif); font-weight: 500; letter-spacing: -0.01em; }
+
+.bubble p + p { margin-top: 0.6em; }
+.bubble ol { list-style: decimal; padding-left: 1.4em; margin-top: 0.4em; }
+.bubble li + li { margin-top: 0.5em; }
+.bubble strong { font-weight: 600; }
+
+:focus-visible { outline: 2px solid var(--seal); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

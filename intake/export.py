@@ -1,0 +1,29 @@
+"""导出 JSON：字段表 + 待律师事项 + 对话记录。不包含 API Key。"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from .rules import applies, gaps
+from .schema import Schema
+from .state import IntakeState
+
+
+def export_dict(st: IntakeState, schema: Schema) -> dict:
+    return {
+        "disclaimer": "Demo only - not legal advice. Values are client-provided and NOT verified by an attorney.",
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "form_name": st.form_name,
+        "complete": st.done,
+        "fields": [
+            {
+                "id": f.id, "label": f.label, "section": schema.section_by_id[f.section]["title"],
+                "tier": f.tier, "origin": f.origin, "applicable": applies(f, st, schema) if f.tier not in ("derived", "off") else None,
+                **st.fields[f.id].model_dump(exclude={"id"}),
+            }
+            for f in schema.fields
+        ],
+        "open_items": [f.id for f in gaps(st, schema)],
+        "attorney_items": st.attorney_items,
+        "transcript": [m.model_dump() for m in st.messages],
+        "questionnaire_answers": st.form_answers,
+    }

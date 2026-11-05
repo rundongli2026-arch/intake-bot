@@ -1,0 +1,93 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLC Intake Bot — Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f7f5f0;--sheet:#fff;--ink:#1f1d1a;--muted:#6f6a61;--line:#e2ddd2}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "IBM Plex Sans","Noto Sans SC",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--sheet);border-bottom:1px solid var(--line)}
+.bar{max-width:1180px;margin:0 auto;padding:10px 24px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.bar h1{font-size:16px;margin:0;font-weight:600}nav{display:flex;gap:14px;font-size:14px}nav a{color:var(--muted);text-decoration:none}
+.lang{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}.lang a{padding:4px 12px;font-size:13px;color:var(--muted);text-decoration:none}.lang a.on{background:var(--ink);color:#fff}
+.simple{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.simple .bx{flex:1 1 120px;min-height:64px}.h{color:var(--muted)}
+.turns{max-width:1000px}.turn{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;margin:4px 0}.turn .msg{margin:0}.turn .msg.user{margin-left:40px}.inside{font-size:13px;color:var(--muted);padding:4px 0}
+main{max-width:1180px;margin:0 auto;padding:8px 24px 80px}section{margin-top:40px}
+h2{font-size:22px;margin:0 0 4px;font-weight:600}h3{font-size:16px;margin:0 0 10px;font-weight:600}
+.cap{color:var(--muted);margin:0 0 14px;max-width:900px}
+.c{display:inline-block;border:1px solid #cfcabf;background:var(--sheet);border-radius:6px;padding:2px 9px;font-size:14px;margin:3px 4px 3px 0;white-space:nowrap}
+.c.required{background:#d9f0c8;border-color:#8bc46e}.c.conditional{background:#d6e6fb;border-color:#7ea8e3}
+.m{font-style:normal;color:var(--muted);font-size:12px;margin-left:3px}
+.legend{margin:10px 0 16px;font-size:14px;color:var(--muted);line-height:2.1}.legend .c{margin-right:6px}.legend .c+span,.legend .c+.zh{margin-right:18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.card{background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.row{display:flex;flex-wrap:wrap;align-items:center;margin:2px 0}.lead{color:var(--muted);margin-right:6px;font-size:14px}.ar{color:var(--muted);margin-right:6px}
+.note{color:var(--muted);font-size:13px;margin-top:8px}
+.gate{border:1px dashed #b9b3a6;border-radius:10px;padding:12px 14px 0;margin-bottom:16px}.gatehead{color:var(--muted);font-size:14px;margin-bottom:10px}
+.flow{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:18px}.lane{background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:12px}
+.lanehead{font-weight:600;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.bx{border:1px solid #cfcabf;border-radius:8px;padding:8px 10px;background:#fbfaf6}.bx .t{font-weight:600;font-size:14px}.sub{color:var(--muted);font-size:12.5px}
+.bx.start{background:#efece4}.bx.llm{background:#fbe3dc;border-color:#d9876f}.bx.end{background:#d9f0c8;border-color:#8bc46e}
+.v{color:var(--muted);text-align:center;font-size:13px;padding:3px 0}
+.msg{font-family:Georgia,"Noto Serif SC",serif;font-size:13px;border-radius:8px;padding:6px 10px;margin:6px 0}.msg.bot{background:#f1efe8}.msg.user{background:#e4ecf7;margin-left:30px}
+.flow3{max-width:520px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--sheet);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:14px}
+th{text-align:left;background:#efece4;padding:7px 10px;font-weight:600}td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+.kinds td.ex{font-family:Georgia,"Noto Serif SC",serif}.kinds tr.rx td{background:#f4f2ec}
+code,.mono{font-family:"IBM Plex Mono",monospace;font-size:12.5px}
+.who{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;white-space:nowrap}.who.eng{background:#e4ecf7;color:#2f4f6f}.who.law{background:#fbe3dc;color:#8a2b1e}
+.small{font-size:13px;color:var(--muted)}
+
+@media(max-width:860px){.grid,.flow{grid-template-columns:1fr}}
+</style></head><body>
+<header><div class="bar"><h1>LLC intake follow-up bot · Architecture</h1>
+<nav><a href="#f1">Fig 1 Fields</a><a href="#f2">Fig 2 Flow</a><a href="#f3">Fig 3 Replies</a></nav>
+<div class="lang"><a href="architecture-zh.html" class="">中文</a><a href="architecture-en.html" class="on">EN</a></div></div></header><main>
+
+<section id="f1"><h2>Fig 1 · All fields</h2>
+<p class="cap">The client submits the form first; the bot only follows up on these fields when missing or open. Colour = tier; an arrow means the right side is asked only when the left side holds. Hover a chip for its id and form question number.</p>
+
+<div class="legend"><span class="c required">Required</span>Followed up until specific; "leave it" → attorney; max 2 asks
+<span class="c conditional">Conditional</span>Asked only when the condition on the left holds, then required
+<span class="c once">Once</span>Asked once if blank; "to be discussed" accepted
+<span class="c once">Field <i class="m">✉</i></span>From Molly’s email, not in the form; asked with "If you already covered this in your form, just say so."</div>
+<div class="grid">
+<div class="card"><h3>1 Company basics</h3><div class="row"><span class="c required" title="company_name · B01, A01">LLC name</span> <span class="c required" title="formation_state · A08">State</span> <span class="c required" title="formation_date · A09">Formation / target date</span> <span class="c required" title="principal_office · B03">Principal office</span> <span class="c required" title="registered_agent · B04">Registered agent</span> <span class="c once" title="alternate_names · B02">Alternate names</span> <span class="c once" title="business_purpose · B05">Purpose</span></div><div class="row"><span class="c once" title="industry · A10">Industry</span> <span class="c once" title="regulatory_issues">Regulatory / licensing <i class="m" title="Molly">✉</i></span> <span class="c once" title="primary_contact · A02">Contact</span> <span class="c once" title="contact_email · A03">Email</span> <span class="c once" title="contact_phone · A04">Phone</span> <span class="c once" title="company_address · A05">Company address</span> <span class="c once" title="website · A06">Website</span> <span class="c once" title="referral · A11">Referral</span></div><div class="row"><span class="lead">Already formed</span><span class="ar">→</span><span class="c conditional" title="filed_documents">Documents filed <i class="m" title="Molly">✉</i></span></div><div class="note">Entity type fixed to LLC; a mention of corp is noted for the attorney.</div></div>
+<div class="card"><h3>2 Management</h3><div class="row"><span class="c required" title="management_structure · C01">Management structure</span> <span class="c required" title="authorized_signers · C05">Officers / signing & bank authority</span> <span class="c once" title="day_to_day_control">Day-to-day control <i class="m" title="Molly">✉</i></span></div><div class="row"><span class="lead">member</span><span class="ar">→</span><span class="c conditional" title="member_managers · C02">Managing members + limits</span></div><div class="row"><span class="lead">manager</span><span class="ar">→</span><span class="c conditional" title="managers · C03">Managers + member? + limits</span></div><div class="row"><span class="lead">board</span><span class="ar">→</span><span class="c conditional" title="board_members · C04">Board + voting / observer</span></div><div class="row"><span class="lead">other</span><span class="ar">→</span><span class="c conditional" title="other_structure_details">Other structure</span></div><div class="row"><span class="c once" title="approval_required · C06">Approval needed?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="approval_details · C07">Matters & thresholds</span></div></div>
+<div class="card"><h3>3 Members & contributions</h3><div class="row"><span class="c required" title="members · D01">Members (name · address · email · individual/entity)</span> <span class="c required" title="ownership · D01">Ownership %</span> <span class="c required" title="contributions · D02">Contributions</span> <span class="c once" title="outside_investment">Outside investment <i class="m" title="Molly">✉</i></span></div><div class="row"><span class="c once" title="promised_equity">Equity promised to others <i class="m" title="Molly">✉</i></span> <span class="c once" title="loans">Loans <i class="m" title="Molly">✉</i></span> <span class="c once" title="ip_origin">IP origin <i class="m" title="Molly">✉</i></span> <span class="c once" title="founder_agreements">Founder agreements <i class="m" title="Molly">✉</i></span></div><div class="note">Member count is inferred from the member list; rows without a stake, pools and proposed investors are excluded.</div></div>
+<div class="card"><h3>6 Tax & administration</h3><div class="row"><span class="c once" title="tax_classification · B08">Tax classification</span> <span class="c once" title="partnership_representative · E08">Partnership representative</span> <span class="c once" title="fiscal_year · E09">Fiscal year / accounting</span></div><div class="row"><span class="c once" title="ein_needed · B06">EIN needed?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="ein_responsible_party · B07">Responsible party (no SSN)</span></div><div class="row"><span class="c once" title="cpa_consulted · B09">CPA consulted?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="cpa_details · B10">Advisor & advice</span></div></div>
+</div>
+<div class="gate"><div class="gatehead">Sections 4–5 only with 2+ members; single-member LLCs skip them</div>
+<div class="grid"><div class="card"><h3>4 Economics</h3><div class="row"><span class="c once" title="pro_rata_distributions · D03">Pro rata?</span><span class="lead">no</span><span class="ar">→</span><span class="c conditional" title="distribution_details · D04">Arrangement</span></div><div class="row"><span class="c once" title="capital_calls · D05">Capital calls?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="capital_call_details · D06">Timing · amount · default</span></div><div class="row"><span class="c once" title="compensation · D07">Compensation?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="compensation_details · D08">Arrangement</span></div></div><div class="card"><h3>5 Operating agreement terms</h3><div class="row"><span class="c once" title="transfer_restrictions · E01">Transfer limits?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="transfer_details · E02">Consent · ROFR</span></div><div class="row"><span class="c once" title="buy_sell_rights · E04">Buy-sell / drag / tag?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="buy_sell_details · E05">Terms</span></div><div class="row"><span class="c once" title="exit_events · E03">Exit / death</span> <span class="c once" title="vesting">Vesting <i class="m" title="Molly">✉</i></span> <span class="c once" title="fiduciary_duties · E06">Fiduciary duties</span> <span class="c once" title="confidentiality_ip · E07">Confidentiality / non-compete / IP</span></div></div></div></div>
+<div class="grid"><div class="card"><h3>7 Related parties & risks</h3><div class="row"><span class="c once" title="other_parties · F03">Other parties?</span><span class="lead">yes</span><span class="ar">→</span><span class="c conditional" title="other_parties_list · F04">Names & roles</span></div><div class="row"><span class="c once" title="disputes · H01">Disputes / inquiries</span> <span class="c once" title="adverse_parties · H02">Adverse parties</span> <span class="c once" title="background_documents · G01">Existing documents</span></div></div><div class="card"><h3>8 Wrap-up</h3><div class="row"><span class="c once" title="open_items">Other open items <i class="m" title="Molly">✉</i></span></div></div></div>
+</section>
+
+<section id="f2"><h2>Fig 2 · How one session runs</h2>
+<p class="cap">Only the red step uses the model, and it only classifies; it never writes what the client sees.</p>
+
+<div class="simple">
+<div class="bx start"><div class="t">Client uploads form</div></div><div class="h">→</div>
+<div class="bx "><div class="t">Rules read it, fill field table</div></div><div class="h">→</div>
+<div class="bx "><div class="t">Pick one gap, ask with template</div></div><div class="h">→</div>
+<div class="bx start"><div class="t">Client answers</div></div><div class="h">→</div>
+<div class="bx llm"><div class="t">Classify reply</div><div class="sub">only model step</div></div><div class="h">→</div>
+<div class="bx "><div class="t">Record; open after 2 asks → attorney</div></div><div class="h">→</div>
+<div class="bx end"><div class="t">No gaps → handoff report</div></div>
+</div>
+<p class="small">The middle four steps loop until the table has no gaps. One field per turn.</p>
+</section>
+
+<section id="f3"><h2>Fig 3 · How one reply is handled</h2>
+
+<p class="cap">Halcyon sample: the form says "no preference" for state and leaves registered agent blank. Left: what the client sees. Right: what happens inside the bot.</p>
+<div class="turns">
+<div class="turn"><div class="msg bot">In the question "<b>State / Jurisdiction of Formation</b>", you wrote: “No preference — happy to follow your advice.” This part still seems open. Which state would you like to form the LLC in? If you’d rather leave it for the attorney, just say so.</div><div class="inside">Reading the form, phrase <code>no preference</code> hit in A08 → status undecided. Required, so it is the first gap. Template: form question + trigger sentence + the field’s follow-up.</div></div>
+<div class="turn"><div class="msg user">Which state is better for raising money?</div><div class="inside">No regex hit → model. Returns kind=<code>legal_question</code>, target=none. Nothing recorded; the sentence goes to the attorney list; the question is asked again without using an attempt.</div></div>
+<div class="turn"><div class="msg bot">I can’t give legal advice, but I’ve noted your question for the attorney. Which state would you like to form the LLC in? If you’d rather leave it for the attorney, just say so.</div><div class="inside"></div></div>
+<div class="turn"><div class="msg user">Let’s go with Massachusetts.</div><div class="inside">Model returns kind=<code>answered</code>, target=<code>formation_state</code>. Form text kept, new answer appended as [Update in chat]; status undecided → filled; source chat:turn2.</div></div>
+<div class="turn"><div class="msg bot">Got it — noted under <b>State of formation</b>: “Let’s go with Massachusetts.” The question "<b>Registered agent name and registered office address</b>" was left blank. Who will serve as the registered agent, and at what address? If you’d like the firm to arrange a commercial registered agent, just let me know.</div><div class="inside">Echo, then straight to the next gap: B04 blank → missing, required.</div></div>
+<div class="turn"><div class="msg user">decide it now</div><div class="inside">Regex: agree without content → no model call, nothing recorded. Reply "Sure — go ahead." and repeat the question.</div></div>
+<div class="turn"><div class="msg user">Leave it for the attorney.</div><div class="inside">Model returns kind=<code>undecided</code>. A required field left open in chat → marked attorney; attorney list gets "Registered agent: client chose to leave it for the attorney".</div></div>
+<div class="turn"><div class="msg bot">Understood — I’ll leave <b>Registered agent</b> for the attorney. …</div><div class="inside">Continues to the next gap (Molly’s once questions). When all are done: done=true; the report lists the facts, 2 attorney items, 1 client question, 1 chat change.</div></div>
+</div>
+</section>
+
+</main></body></html>
