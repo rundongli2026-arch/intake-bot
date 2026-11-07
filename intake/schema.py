@@ -1,4 +1,4 @@
-"""读取 config/field_schema.yaml。字段定义和判定短语只放在 YAML 里，代码不写死。"""
+"""Loads config/field_schema.yaml. Field definitions and trigger phrases live only in the YAML."""
 from __future__ import annotations
 
 import re
@@ -10,7 +10,7 @@ import yaml
 
 DEFAULT_SCHEMA = Path(__file__).resolve().parent.parent / "config" / "field_schema.yaml"
 TIER_ORDER = {"required": 0, "conditional": 1, "once": 2}
-TIERS = ("required", "conditional", "once", "derived", "off", "record")
+TIERS = ("required", "conditional", "once", "derived", "record")
 
 
 @dataclass
@@ -26,7 +26,7 @@ class FieldDef:
     applies_if: dict | None = None
     description: str = ""
     question: str = ""
-    covered_hint: bool = False      # 追问时附"已在表里写过就直接说"
+    covered_hint: bool = False      # append "If you already covered this in your form, just say so."
 
 
 @dataclass
@@ -42,11 +42,6 @@ class Schema:
         self.section_by_id = {s["id"]: s for s in self.sections}
         self.undecided_re = _phrase_re(self.undecided_phrases)
         self.advice_re = _phrase_re(self.advice_phrases)
-
-    @property
-    def active(self) -> list[FieldDef]:
-        """本阶段启用的字段（不含 off）。"""
-        return [f for f in self.fields if f.tier != "off"]
 
     @property
     def askable(self) -> list[FieldDef]:

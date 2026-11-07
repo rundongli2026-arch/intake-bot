@@ -1,4 +1,4 @@
-"""对话编排：读入问卷（纯规则）-> 循环（追问 -> 模型分类回复 -> 代码记录 -> 规则）-> 完成。"""
+"""Conversation flow: read the form (rules) -> loop (ask -> model classifies the reply -> rules record it) -> done."""
 from __future__ import annotations
 
 from . import llm
@@ -13,7 +13,7 @@ NO_CONTENT_NOTICE = "Sure — go ahead."
 
 
 def _plain_reask(st: IntakeState, schema: Schema, fid: str) -> str:
-    """客户没听懂：不重复引文，直接用字段的通俗问句再问一次，不计入追问次数（每个字段只免费一次）。"""
+    """The client did not understand: ask again in plain words without the quote. Free once per field."""
     f = schema.by_id[fid]
     st.fields[fid].reasked = True
     st.asked = [fid]
@@ -31,7 +31,7 @@ def _ask_next(st: IntakeState, schema: Schema, same_as: str | None = None) -> st
         return "That's everything I need for now — thank you!" + tail + " You can review the answers and download the report."
     t = targets[0]
     st.asked = [t.id]
-    if t.id != same_as:                 # 法律问题后重问同一题，不算新的一次追问
+    if t.id != same_as:                 # re-asking after a legal question does not count as an attempt
         st.fields[t.id].attempts += 1
     return question_for(t, st.fields[t.id], st)
 
@@ -60,7 +60,7 @@ def start(parsed: dict, form_name: str, schema: Schema, use_llm: bool) -> tuple[
 
 
 def _go_back(st: IntakeState, schema: Schema, current_id: str | None) -> str:
-    """回到上一题：恢复上一题回答前的状态（含撤销"交律师"），重问。"""
+    """Go back: restore the previous field to its state before the last reply (including an attorney handoff) and ask again."""
     from .state import FieldState
     u = st.undo
     if not u:
@@ -69,7 +69,7 @@ def _go_back(st: IntakeState, schema: Schema, current_id: str | None) -> str:
     st.fields[fid] = FieldState.model_validate(u["field_state"])
     st.attorney_items = list(u["attorney_items"])
     if current_id and current_id != fid and st.fields[current_id].attempts > 0:
-        st.fields[current_id].attempts -= 1           # 当前这题还没真正问到
+        st.fields[current_id].attempts -= 1           # the current question was never really asked
     st.undo = None
     st.done = False
     refresh(st, schema)
@@ -85,7 +85,7 @@ def handle(st: IntakeState, schema: Schema, user_text: str, use_llm: bool) -> li
     asked_id = st.asked[0] if st.asked else None
     question = st.messages[-2].content if len(st.messages) >= 2 else ""
 
-    # 1) 导航 / 无内容：规则先判，不交给模型
+    # 1) navigation and empty replies: rules decide first, without the model
     kind, target = classify_reply_meta(user_text), asked_id
     if kind is None:
         kind = classify_reply_rules(user_text, schema)
@@ -108,7 +108,7 @@ def handle(st: IntakeState, schema: Schema, user_text: str, use_llm: bool) -> li
         st.messages.append(Message(role="assistant", content=f"{NO_CONTENT_NOTICE} {f.question}{tail}"))
         return warnings
 
-    # 2) 记录前保存快照，供"回到上一题"撤销
+    # 2) snapshot before recording, so "go back" can undo
     if asked_id:
         st.undo = {"field_id": asked_id, "field_state": st.fields[asked_id].model_dump(),
                    "attorney_items": list(st.attorney_items)}
@@ -147,12 +147,12 @@ def handle(st: IntakeState, schema: Schema, user_text: str, use_llm: bool) -> li
             parts.append(f"Understood — I'll leave **{label}** for the attorney.")
     if kind == "answered" and target and "?" in user_text:
         parts.append("I've also noted your question for the attorney.")
-    # 离题/没听懂：第一次用通俗问句免费重问；之后照常计次
+    # off topic or not understood: the first re-ask in plain words is free, later ones count
     if kind == "off_topic" and asked_id and not st.fields[asked_id].reasked:
         parts.append(_plain_reask(st, schema, asked_id))
         st.messages.append(Message(role="assistant", content="\n\n".join(parts)))
         return warnings
-    # 回答了别的字段、法律问题：重问原题，不计入追问次数
+    # answered another field or asked a legal question: ask the original question again without counting it
     keep = asked_id if (kind == "legal_question" or (kind == "answered" and target != asked_id)) else None
     parts.append(_ask_next(st, schema, same_as=keep))
     st.messages.append(Message(role="assistant", content="\n\n".join(parts)))

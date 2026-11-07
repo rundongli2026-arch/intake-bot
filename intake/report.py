@@ -1,6 +1,6 @@
-"""律师交接报告：从导出的 JSON 按规则生成，不经过 LLM。
+"""Handoff report for the attorney, built by rules from the export JSON. No model involved.
 
-build_report(export) -> dict（报告数据结构）
+build_report(export) -> dict (the report's data)
 render_markdown(report) -> str
 render_docx(report) -> bytes
 """
@@ -81,7 +81,7 @@ def _na_note(f: dict, by_id: dict) -> str:
 def build_report(export: dict) -> dict:
     by_id = {f["id"]: f for f in export["fields"]}
     answers = export.get("questionnaire_answers") or {}
-    fields = [f for f in export["fields"] if f["tier"] not in ("derived", "off")
+    fields = [f for f in export["fields"] if f["tier"] != "derived"
               and (f["tier"] != "record" or f["value"] not in (None, "", []))]
 
     def has_content(f):

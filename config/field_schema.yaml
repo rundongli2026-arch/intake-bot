@@ -1,19 +1,22 @@
-# MVP 字段配置（暂定，待与律师团队对齐）
-# tier: off         = 暂停（保留定义，本阶段不问、不进进度和报告）
-# covered_hint: true = 问卷里没有这道题、客户可能已在别处写过：追问时附一句"已在表里写过就直接说"
-# tier: required    = 必填，追问到具体值；客户明确未定或问满次数后标记"交律师"
-#       conditional = 条件满足才适用，适用后同 required
-#       once        = 问一次，空白才问；客户答"待讨论"也算完成
-#       derived     = 不直接问客户，由规则/LLM 从已有答案推断，只用于触发条件
-# source: 对应问卷题号（intake/parser.py 的 QUESTIONS）；可以是列表，按顺序取第一个非空
-# origin: questionnaire = 问卷原题；molly = 2026-11-03 Molly 邮件新增；derived = 推断
-# applies_if: 适用条件。支持 {field, in:[...]} / {field, eq: x} / {field, gte: n}
-# question: 追问模板（英文，直接发给客户，不经过 LLM）
+# Field configuration (provisional, to be confirmed with the attorney team).
+#
+# tier: required    = must have a definite value; handed to the attorney if the client says it is
+#                     undecided or after max_attempts follow-ups
+#       conditional = applies only when applies_if is met, then behaves like required
+#       once        = asked once, only when blank; "to be discussed" counts as answered
+#       record      = never asked; shown in the report whenever the form has an answer
+#       derived     = never asked; inferred by rules from other answers and used only in applies_if
+# source:       form question id(s) from QUESTIONS in intake/parser.py; a list takes the first answered one
+# origin:       questionnaire = a question on the form; attorney = added at the attorney's request;
+#               derived = inferred
+# applies_if:   {field, in: [...]} / {field, eq: x} / {field, gte: n}
+# question:     the follow-up sent to the client as is (no model involved)
+# covered_hint: append "If you already covered this in your form, just say so." to the question
 
 max_attempts: 2
 
-# 通用判定规则（所有字段共用）：答案文字里出现以下短语 → 记为"未决定"，追问时问客户现在决定还是交律师。
-# 只改这里即可调整灵敏度。不要放单独的 "?"、"maybe"、"not yet"，误报太多。
+# Phrases that mark a written answer as undecided (applies to every field). Edit these to tune the
+# sensitivity. Avoid lone "?", "maybe" or "not yet": too many false positives.
 undecided_phrases:
   - tbd
   - to be decided
@@ -32,7 +35,7 @@ undecided_phrases:
   - whichever
   - open to suggestions
   - open to recommendations
-# 客户在问卷里提问/求建议的说法：同样记为"未决定"，并把原句记进交律师清单
+# Phrases that show the client is asking for advice: also undecided, and the sentence goes to the attorney list.
 advice_phrases:
   - should we
   - should i
@@ -112,7 +115,7 @@ fields:
     section: 1
     label: Regulatory / licensing / compliance issues
     tier: once
-    origin: molly
+    origin: attorney
     description: Any regulatory, licensing or compliance issues (e.g. FDA, HIPAA, banking, cannabis licensing). Often mentioned inside the industry description.
     question: Are there any regulatory, licensing or compliance issues we should be aware of?
     covered_hint: true
@@ -162,11 +165,10 @@ fields:
     section: 1
     label: Documents already filed
     tier: conditional
-    origin: molly
+    origin: attorney
     applies_if: {field: already_formed, eq: true}
     description: Documents already filed with the Secretary of State or another agency, and when.
     question: Since the LLC already exists, which documents have been filed with the Secretary of State or another agency so far (for example the certificate of organization or annual reports)?
-  # tier: record = shown in the report whenever the form has an answer; never asked in chat
   - id: entity_type
     section: 1
     label: Entity type
@@ -194,7 +196,7 @@ fields:
     section: 2
     label: Day-to-day control
     tier: once
-    origin: molly
+    origin: attorney
     description: Who runs day-to-day operations and business decisions.
     question: Who will have day-to-day control of the company's operations and business decisions?
     covered_hint: true
@@ -272,14 +274,14 @@ fields:
     section: 3
     label: Outside investment plans
     tier: once
-    origin: molly
+    origin: attorney
     question: Do you expect to raise outside investment? If so, roughly when?
     covered_hint: true
   - id: promised_equity
     section: 3
     label: Equity promised to others
     tier: once
-    origin: molly
+    origin: attorney
     description: Equity, options, SAFEs or other ownership promised to anyone not listed as a member.
     question: Has anyone else been promised equity, options or another ownership interest?
     covered_hint: true
@@ -287,7 +289,7 @@ fields:
     section: 3
     label: Loans to the company
     tier: once
-    origin: molly
+    origin: attorney
     question: Has anyone loaned, or does anyone plan to loan, money to the company?
     covered_hint: true
   - id: member_count
@@ -296,17 +298,11 @@ fields:
     tier: derived
     type: int
     description: Number of people or entities who will hold membership interests as part of this formation (include founders joining as part of this set-up; exclude unissued incentive pools and investors whose investment has not closed).
-  - id: contribution_includes_ip
-    section: 3
-    label: Contribution includes IP? (derived)
-    tier: "off"
-    type: bool
-    description: True if any member contributes intellectual property (code, patents, inventions, trademarks, domain names, know-how).
   - id: ip_origin
     section: 3
     label: IP ownership & origin
     tier: once
-    origin: molly
+    origin: attorney
     description: Who currently owns the company's IP and whether any of it was developed through an employer, university or other third party.
     question: Who currently owns the company's intellectual property (code, inventions, designs, brand), and was any of it developed through an employer, university or other third party?
     covered_hint: true
@@ -314,7 +310,7 @@ fields:
     section: 3
     label: Founders' existing agreements
     tier: once
-    origin: molly
+    origin: attorney
     description: Employment, IP assignment, non-compete or other agreements of any founder that could affect the company.
     question: Are any founders subject to employment, IP assignment or other agreements (current or former) that could affect the company?
     covered_hint: true
@@ -392,7 +388,7 @@ fields:
     section: 5
     label: Founder vesting
     tier: once
-    origin: molly
+    origin: attorney
     description: Whether any founder equity is subject to vesting, and on what schedule.
     question: Will any founder's equity be subject to vesting?
     covered_hint: true
@@ -530,7 +526,7 @@ fields:
     section: 8
     label: Undecided items for attorney advice
     tier: once
-    origin: molly
+    origin: attorney
     question: Lastly, are there any other items still undecided that you'd like the attorney to advise on?
   - id: other_information
     section: 8

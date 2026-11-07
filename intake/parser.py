@@ -1,7 +1,7 @@
-"""纯规则解析 Prince Lobel General Corporate Client Intake Form (.docx)。
+"""Rule-based parser for the firm's General Corporate Client Intake Form (.docx).
 
-按问卷固定题干顺序切分，读取勾选框（☒/☐），判断空白。不调用 LLM。
-返回 {qid: {"label", "kind", "answer", "options", "checked", "status", "flags"}}。
+Splits the document by the fixed question order, reads checkboxes (☒/☐) and detects blanks. No model calls.
+Returns {qid: {"label", "kind", "answer", "options", "checked", "status", "flags"}}.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import BinaryIO
 from docx import Document
 from docx.oxml.ns import qn
 
-# (题号, key, 题干前缀, kind, 父题条件)
+# (question id, key, question text prefix, kind, parent condition)
 QUESTIONS = [
     ("A01", "company_org_name", "Company / Organization Name", "text", None),
     ("A02", "primary_contact", "Primary Contact Name and Title", "text", None),
@@ -86,7 +86,7 @@ UNDECIDED_OPTIONS = ("to be discussed", "unknown")
 
 
 class ParseError(Exception):
-    """问卷无法解析（不是 docx，或不是律所这一版模板）。"""
+    """The file could not be parsed (not a .docx, or not this version of the firm's template)."""
 
 
 def norm(s: str) -> str:
@@ -124,7 +124,7 @@ def parse_docx(src: str | Path | bytes | BinaryIO) -> dict:
     ptr, current, matched = 0, None, 0
     try:
         paras = list(_paragraphs(src))
-    except Exception as e:  # 不是合法 docx
+    except Exception as e:  # not a valid .docx
         raise ParseError(f"Could not read the file as a Word document ({type(e).__name__}).") from e
     for text in paras:
         low = text.lower()
@@ -135,7 +135,7 @@ def parse_docx(src: str | Path | bytes | BinaryIO) -> dict:
         if hit is not None:
             current, ptr = items[order[hit]], hit + 1
             matched += 1
-            current["full_label"] = re.split(r"[☐☒]", text)[0].strip().rstrip(":").strip()   # 问卷原题全文
+            current["full_label"] = re.split(r"[☐☒]", text)[0].strip().rstrip(":").strip()   # full question text
             if "☐" in text or "☒" in text:
                 current["options"], current["checked"] = _split_choices(text)
             continue
@@ -179,7 +179,7 @@ def parse_docx(src: str | Path | bytes | BinaryIO) -> dict:
 
 
 def parse_member_rows(answer: str) -> list[dict]:
-    """'Name / Address / Email / % / Individual' 每行一人；拆不齐的行保留在 _unparsed。"""
+    """One person per line as 'Name / Address / Email / % / Individual'; lines that don't split are kept in _unparsed."""
     cols = ["name", "address", "email", "ownership", "type"]
     rows = []
     for line in answer.splitlines():

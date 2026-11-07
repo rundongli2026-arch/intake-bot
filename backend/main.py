@@ -1,6 +1,6 @@
-"""FastAPI 后端。会话保存在 sessions/*.json，刷新页面或重启后可恢复。
+"""FastAPI backend. Sessions are saved to sessions/*.json, so a page refresh or restart keeps them.
 
-运行：python -m uvicorn backend.main:app --reload --port 8000
+Run: python -m uvicorn backend.main:app --reload --port 8000
 """
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import json
 import secrets
 import threading
 from pathlib import Path
-from urllib.parse import quote
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,13 +18,13 @@ from intake import engine, llm
 from intake.export import export_dict
 from intake.parser import ParseError, parse_docx
 from intake.report import build_report, render_docx, render_markdown
-from intake.rules import add_missing_fields, applies, classify_reply_meta, gaps, progress
+from intake.rules import add_missing_fields, classify_reply_meta, gaps, progress
 from intake.schema import load_schema
 from intake.state import IntakeState
 
 ROOT = Path(__file__).resolve().parent.parent
 SESSIONS_DIR = ROOT / "sessions"
-SAMPLE_DIRS = [ROOT / "samples", ROOT.parent / "客户填写示例"]
+SAMPLES_DIR = ROOT / "samples"
 SESSIONS_DIR.mkdir(exist_ok=True)
 
 app = FastAPI(title="Intake follow-up API")
@@ -56,12 +55,7 @@ def _save(sid: str, st: IntakeState) -> None:
 
 
 def _samples() -> list[Path]:
-    found: dict[str, Path] = {}
-    for d in SAMPLE_DIRS:
-        if d.exists():
-            for p in sorted(d.glob("*.docx")):
-                found.setdefault(p.name, p)   # 同名文件只列一次，samples/ 优先
-    return list(found.values())
+    return sorted(SAMPLES_DIR.glob("*.docx"))
 
 
 # ---------------- view model ----------------
@@ -71,7 +65,7 @@ def _view(sid: str, st: IntakeState, warnings: list[str] | None = None, changed:
     for sec in schema.sections:
         rows = []
         for f in schema.fields:
-            if f.section != sec["id"] or f.tier in ("derived", "off", "record"):
+            if f.section != sec["id"] or f.tier in ("derived", "record"):
                 continue
             fs = st.fields[f.id]
             rows.append({"id": f.id, "label": f.label, "tier": f.tier, "status": fs.status,
@@ -90,7 +84,7 @@ def _view(sid: str, st: IntakeState, warnings: list[str] | None = None, changed:
         "derived": {f.id: st.fields[f.id].value for f in schema.fields if f.tier == "derived"},
         "form_labels": {k: v.get("full_label") or v["label"] for k, v in st.form_answers.items()},
         "open_ids": [f.id for f in gaps(st, schema)],
-        "log": st.log, "warnings": warnings or [], "changed": changed or [],
+        "warnings": warnings or [], "changed": changed or [],
     }
 
 
@@ -100,8 +94,7 @@ def _view(sid: str, st: IntakeState, warnings: list[str] | None = None, changed:
 def health():
     try:
         llm.load_api_key()
-        model = llm.active_model()
-        return {"ok": True, "model": model, "preferred": llm.MODEL}
+        return {"ok": True, "model": llm.MODEL}
     except llm.LLMError as e:
         return {"ok": False, "error": str(e), "model": None}
 
@@ -175,11 +168,6 @@ def export_json(sid: str):
     body = json.dumps(export_dict(st, schema), ensure_ascii=False, indent=2)
     return Response(body, media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="intake_{sid}.json"'})
-
-
-@app.get("/api/sessions/{sid}/report.json")
-def report_json(sid: str):
-    return build_report(export_dict(_load(sid), schema))
 
 
 @app.get("/api/sessions/{sid}/report.md")

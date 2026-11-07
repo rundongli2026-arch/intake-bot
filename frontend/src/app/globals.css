@@ -8,12 +8,8 @@
   --ink-3: #8a93a0;
   --rule: #d9ddd6;
   --seal: #1f6f5b;
-  --seal-soft: #e3f0ea;
   --amber: #a86b12;
-  --amber-soft: #fbefd6;
   --oxblood: #8b2f2f;
-  --oxblood-soft: #f6e3e3;
-  --slate-soft: #e9ecf0;
 }
 
 @theme inline {
@@ -24,12 +20,8 @@
   --color-ink-3: var(--ink-3);
   --color-rule: var(--rule);
   --color-seal: var(--seal);
-  --color-seal-soft: var(--seal-soft);
   --color-amber: var(--amber);
-  --color-amber-soft: var(--amber-soft);
   --color-oxblood: var(--oxblood);
-  --color-oxblood-soft: var(--oxblood-soft);
-  --color-slate-soft: var(--slate-soft);
   --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-serif: "IBM Plex Serif", Georgia, serif;
 }

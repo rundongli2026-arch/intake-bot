@@ -12,7 +12,7 @@ from intake.rules import gaps
 def test_report_offline(schema, samples):
     p = next(p for p in samples if "Exemplar_3" in p.name)
     st, _ = engine.start(parse_docx(p), p.name, schema, use_llm=False)
-    engine.handle(st, schema, "Massachusetts", use_llm=False)  # 记到第一问
+    engine.handle(st, schema, "Massachusetts", use_llm=False)  # answers the first question
     engine.handle(st, schema, "Should we use Delaware for tax reasons?", use_llm=False)
     engine.handle(st, schema, "not decided yet", use_llm=False)
     r = build_report(export_dict(st, schema))

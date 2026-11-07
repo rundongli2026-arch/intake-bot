@@ -1,8 +1,8 @@
-"""GPT 调用：只有一处——每轮给客户回复分类（选择题），不写任何给客户看的文字。
+"""The only model call: classify the client's reply to a follow-up question.
 
-读入问卷不调用模型（判定全部是规则，见 rules.py）。
-- classify_reply(): 客户回复 -> kind ∈ {answered, undecided, legal_question, off_topic} + target_field（枚举）。
-API Key 只从 api.txt 读取，不写入日志、界面或导出文件。
+The model never writes text for the client and is not used when the form is read
+(that is all rules, see rules.py). The API key is read from api.txt only and is never
+written to logs, the UI or exported files.
 """
 from __future__ import annotations
 
@@ -12,14 +12,13 @@ from typing import Literal
 
 from pydantic import create_model
 
-PREFERRED_MODELS = [os.environ.get("INTAKE_MODEL", "gpt-4o"), "gpt-4o-mini"]
-MODEL = PREFERRED_MODELS[0]
+MODEL = os.environ.get("INTAKE_MODEL", "gpt-4o-mini")
 APP_DIR = Path(__file__).resolve().parent.parent
 KEY_PATHS = [APP_DIR / "api.txt", APP_DIR.parent / "api.txt"]
 
 
 class LLMError(Exception):
-    """给界面显示的友好错误（不含任何密钥内容）。"""
+    """A message safe to show in the UI (never contains the key)."""
 
 
 def load_api_key() -> str:
@@ -34,12 +33,11 @@ def load_api_key() -> str:
                 if line:
                     return line
             raise LLMError(f"api.txt was found at {p.parent.name}/api.txt but it is empty.")
-    raise LLMError("api.txt was not found. Put your OpenAI key in api.txt in the intake-bot folder "
-                   "or its parent folder (see api.example.txt).")
+    raise LLMError("api.txt was not found. Run `python start.py`, or create api.txt in the project folder "
+                   "containing only your OpenAI key.")
 
 
 _client = None
-_active_model: str | None = None
 
 
 def get_client():
@@ -48,17 +46,6 @@ def get_client():
         from openai import OpenAI
         _client = OpenAI(api_key=load_api_key(), timeout=60, max_retries=1)
     return _client
-
-
-def active_model() -> str:
-    global _active_model
-    if _active_model is None:
-        try:
-            available = {m.id for m in get_client().models.list().data}
-        except Exception as e:  # noqa: BLE001
-            raise _friendly(e) from None
-        _active_model = next((m for m in PREFERRED_MODELS if m in available), PREFERRED_MODELS[0])
-    return _active_model
 
 
 def _friendly(e: Exception) -> LLMError:
@@ -71,6 +58,8 @@ def _friendly(e: Exception) -> LLMError:
         return LLMError("OpenAI rate limit or quota reached. Check your account balance or try again shortly.")
     if isinstance(e, (openai.APIConnectionError, openai.APITimeoutError)):
         return LLMError("Could not reach the OpenAI API (network problem or timeout).")
+    if isinstance(e, openai.NotFoundError):
+        return LLMError(f"The model {MODEL!r} is not available to this key. Set INTAKE_MODEL to one that is.")
     if isinstance(e, openai.APIStatusError):
         return LLMError(f"OpenAI API error (HTTP {e.status_code}).")
     return LLMError(f"Unexpected error while calling the model ({type(e).__name__}).")
@@ -79,7 +68,7 @@ def _friendly(e: Exception) -> LLMError:
 def _parse(messages: list[dict], fmt):
     client = get_client()
     try:
-        comp = client.chat.completions.parse(model=active_model(), messages=messages, response_format=fmt, temperature=0)
+        comp = client.chat.completions.parse(model=MODEL, messages=messages, response_format=fmt, temperature=0)
     except Exception as e:  # noqa: BLE001
         raise _friendly(e) from None
     msg = comp.choices[0].message
@@ -87,8 +76,6 @@ def _parse(messages: list[dict], fmt):
         raise LLMError("The model declined or returned an unreadable answer.")
     return msg.parsed
 
-
-# ---------------- 每轮回复分类 ----------------
 
 REPLY_SYSTEM = """Classify the client's reply to an intake question. Return two labels.
 kind:
@@ -120,7 +107,10 @@ Examples (asked field in brackets):
 
 
 def classify_reply(question: str, reply: str, asked_id: str, candidates: dict[str, str]) -> tuple[str, str]:
-    """candidates: {field_id: label} 当前可记录的字段（被问的 + 未完成的）。返回 (kind, target_field)。"""
+    """candidates: {field_id: label} of fields a reply may be recorded under (the asked one plus open ones).
+
+    Returns (kind, target_field).
+    """
     ids = [asked_id] + [c for c in candidates if c != asked_id] + ["none"]
     Reply = create_model(
         "Reply",

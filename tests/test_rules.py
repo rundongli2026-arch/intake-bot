@@ -19,11 +19,10 @@ def _flagged(st, schema):
 def test_schema(schema):
     assert sum(f.tier == "required" for f in schema.fields) == 10
     assert schema.undecided_re.search("We have NO  preference") and not schema.undecided_re.search("not yet formed")
-    assert sum(f.tier == "off" for f in schema.fields) == 1        # 只剩推断字段 contribution_includes_ip
 
 
 def test_generic_rules_on_samples(schema, samples):
-    """5 份样例上通用规则的判定结果（基准，改短语表后若有变化需要确认）。"""
+    """Baseline of what the rules flag on the 5 samples; re-check after changing the phrase lists."""
     expected = {
         1: {"registered_agent", "contributions", "buy_sell_details"},
         2: set(),
@@ -55,7 +54,7 @@ def test_molly_fields_asked_with_hint(schema, samples):
         assert fid in ids
     q = question_for(schema.by_id["loans"], st.fields["loans"], st)
     assert q.endswith("If you already covered this in your form, just say so.")
-    assert "filed_documents" not in ids                     # 未成立：不问已提交文件
+    assert "filed_documents" not in ids                     # not formed yet: filed documents are not asked
     assert "filed_documents" in [f.id for f in gaps(_state(schema, samples, 5), schema)]
 
 
@@ -75,7 +74,7 @@ def test_template_uses_full_question_and_original_text(schema, samples):
     assert "[" not in q
     st1 = _state(schema, samples, 1)
     q2 = question_for(schema.by_id["registered_agent"], st1.fields["registered_agent"], st1)
-    assert "Registered agent name and registered office address" in q2      # 原题全文，不是截断的前缀
+    assert "Registered agent name and registered office address" in q2      # full question, not the truncated prefix
 
 
 def test_management_branch(schema, samples):
@@ -92,7 +91,7 @@ def test_single_member_skips_sections_4_5(schema, samples):
     assert all(f.section not in (4, 5) for f in gaps(st, schema))
     st.fields["member_count"].value = 2
     refresh(st, schema)
-    assert st.fields["compensation_details"].status == "undecided"   # 恢复适用后状态不丢
+    assert st.fields["compensation_details"].status == "undecided"   # status survives becoming applicable again
 
 
 def test_one_question_per_turn_and_order(schema, samples):
@@ -181,7 +180,7 @@ def test_off_topic_free_reask_once(schema, samples):
     st, _ = engine.start(parse_docx(p), p.name, schema, use_llm=False)
     first = st.asked[0]; attempts = st.fields[first].attempts
     st.messages.append(Message(role="user", content="x"))
-    # 规则模式没有 off_topic，直接模拟：调用私有重问
+    # rule mode never yields off_topic, so call the re-ask directly
     from intake.engine import _plain_reask
     msg = _plain_reask(st, schema, first)
     assert st.asked == [first] and st.fields[first].attempts == attempts and st.fields[first].reasked
@@ -195,7 +194,7 @@ def test_meta_classification():
     assert classify_reply_meta("i want to answer the last question") == "go_back"
     assert classify_reply_meta("go back") == "go_back"
     assert classify_reply_meta("Massachusetts") is None
-    assert classify_reply_meta("Yes, Delaware.") is None          # 有内容就不是 no_content
+    assert classify_reply_meta("Yes, Delaware.") is None          # a reply with content is not no_content
 
 
 def test_go_back_restores_previous_field(schema, samples):

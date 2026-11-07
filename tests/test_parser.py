@@ -6,8 +6,8 @@ def test_all_questions_recognised(samples):
     for p in samples:
         parsed = parse_docx(p)
         assert set(parsed) == {q[0] for q in QUESTIONS}
-        assert parsed["B01"]["answer"], p.name          # 公司名都填了
-        assert parsed["C01"]["checked"], p.name         # 管理结构都勾了
+        assert parsed["B01"]["answer"], p.name          # every sample names the company
+        assert parsed["C01"]["checked"], p.name         # every sample ticks a management structure
 
 
 def test_checkboxes_exemplar1(samples):
@@ -15,7 +15,7 @@ def test_checkboxes_exemplar1(samples):
     assert parsed["C01"]["checked"] == ["Board-managed"]
     assert parsed["B06"]["checked"] == ["Yes"]
     assert parsed["D03"]["checked"] == ["To be discussed"] and parsed["D03"]["status"] == "undecided"
-    assert parsed["C02"]["status"] == "not_applicable"   # 不是 member-managed
+    assert parsed["C02"]["status"] == "not_applicable"   # not member-managed
 
 
 def test_blank_detected_exemplar5(samples):

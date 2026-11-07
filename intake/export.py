@@ -1,4 +1,4 @@
-"""导出 JSON：字段表 + 待律师事项 + 对话记录。不包含 API Key。"""
+"""Export JSON: the field table, items for the attorney and the transcript. Never contains the API key."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -17,7 +17,7 @@ def export_dict(st: IntakeState, schema: Schema) -> dict:
         "fields": [
             {
                 "id": f.id, "label": f.label, "section": schema.section_by_id[f.section]["title"],
-                "tier": f.tier, "origin": f.origin, "applicable": applies(f, st, schema) if f.tier not in ("derived", "off") else None,
+                "tier": f.tier, "origin": f.origin, "applicable": applies(f, st, schema) if f.tier != "derived" else None,
                 "form_sources": f.source, "applies_if": f.applies_if,
                 **st.fields[f.id].model_dump(exclude={"id"}),
             }

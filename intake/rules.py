@@ -1,11 +1,12 @@
-"""规则引擎：全部是确定性代码，不调用 LLM。
+"""Rule engine: deterministic code only, no model calls.
 
-判定只有一套通用规则，所有字段共用：
-  空白 -> missing
-  勾了 To be discussed / Unknown -> undecided
-  勾了多个选项、或没勾只写字 -> vague
-  文字里有"未定/求建议"短语（config 中 undecided_phrases / advice_phrases）-> undecided
-  其他 -> filled
+One set of rules decides every field's status when the form is read:
+  blank                                                   -> missing
+  "To be discussed" or "Unknown" ticked                   -> undecided
+  several options ticked, or text but nothing ticked      -> vague
+  text contains an undecided or advice-seeking phrase
+  (undecided_phrases / advice_phrases in the config)      -> undecided
+  anything else                                           -> filled
 """
 from __future__ import annotations
 
@@ -18,11 +19,11 @@ from .state import FieldState, IntakeState
 DONE_ALWAYS = {"filled", "na", "attorney", "skipped"}
 DONE_ONCE = DONE_ALWAYS | {"vague", "undecided"}
 SHORT_LABEL = {q[0]: q[2].rstrip(":") for q in QUESTIONS}
-PARENT_Q = {q[0]: q[4][0] for q in QUESTIONS if q[4]}        # "If yes, …" 类题 -> 它所跟的主问题
+PARENT_Q = {q[0]: q[4][0] for q in QUESTIONS if q[4]}        # "If yes, ..." question -> the question it follows
 NAME_LIKE = re.compile(r"\bL\.?L\.?C\.?\b|limited liability company", re.I)
 
 
-# ---------------- 初始字段表 ----------------
+# ---------------- initial field table ----------------
 
 def _first_answered(parsed: dict, sources: list[str], prefer_name: bool = False):
     if prefer_name:
@@ -58,14 +59,14 @@ def _member_count(answer: str) -> int | None:
 
 
 def _client_questions(text: str) -> list[str]:
-    """从问卷原文里取出客户自己提的问句。"""
+    """Questions the client wrote in the form text."""
     parts = re.split(r"(?<=[.?!])\s+", " ".join(text.split()))
     return [p for p in parts if p.endswith("?") and len(p) > 6]
 
 
 def apply_open_wording(st: IntakeState, schema: Schema, f: FieldDef, fs: FieldState, form_label: str) -> None:
-    """通用规则：已填的文字里出现"未定/求建议"短语 -> undecided；客户的问句记进交律师清单。"""
-    if fs.status != "filled" or f.tier in ("off", "record"):
+    """Filled text with an undecided or advice-seeking phrase -> undecided; client questions go to the attorney list."""
+    if fs.status != "filled" or f.tier == "record":
         return
     text = str(fs.evidence or fs.value or "")
     m = (schema.undecided_re and schema.undecided_re.search(text)) or (schema.advice_re and schema.advice_re.search(text))
@@ -134,7 +135,7 @@ def _derive_heuristics(st: IntakeState, parsed: dict) -> None:
         setd("already_formed", False)
 
 
-# ---------------- 适用性与缺口 ----------------
+# ---------------- applicability and gaps ----------------
 
 def _cond(cond: dict | None, st: IntakeState) -> bool | None:
     if not cond:
@@ -157,8 +158,6 @@ def _cond(cond: dict | None, st: IntakeState) -> bool | None:
 
 
 def applies(f: FieldDef, st: IntakeState, schema: Schema) -> bool:
-    if f.tier == "off":
-        return False
     sec = schema.section_by_id.get(f.section, {})
     if _cond(sec.get("applies_if"), st) is False:
         return False
@@ -212,7 +211,7 @@ def gaps(st: IntakeState, schema: Schema) -> list[FieldDef]:
 
 
 def next_targets(st: IntakeState, schema: Schema) -> list[FieldDef]:
-    """每轮只问一个字段。"""
+    """One field per turn."""
     return gaps(st, schema)[:1]
 
 
@@ -226,10 +225,10 @@ def progress(st: IntakeState, schema: Schema) -> dict:
     }
 
 
-# ---------------- 追问模板（通用） ----------------
+# ---------------- follow-up question templates ----------------
 
 def form_label(st: IntakeState, fs: FieldState) -> str | None:
-    """字段对应的问卷原题（全文）。"""
+    """The full text of the form question a field came from."""
     srcs = [fs.source] + [h.get("source") for h in reversed(fs.history)]
     for s in srcs:
         if s and str(s).startswith("form:"):
@@ -237,7 +236,7 @@ def form_label(st: IntakeState, fs: FieldState) -> str | None:
             q = st.form_answers.get(qid, {})
             label = q.get("full_label") or SHORT_LABEL.get(qid)
             pid = PARENT_Q.get(qid)
-            if pid:                                   # 带上主问题，否则 "If yes, please describe" 看不出指什么
+            if pid:                                   # include the main question; "If yes, please describe" alone is meaningless
                 pq = st.form_answers.get(pid, {})
                 plabel = pq.get("full_label") or SHORT_LABEL.get(pid)
                 label = f"{plabel} — {label}"
@@ -246,7 +245,7 @@ def form_label(st: IntakeState, fs: FieldState) -> str | None:
 
 
 def _quote_around_trigger(text: str, fs: FieldState, n: int = 360) -> str:
-    """引文以触发短语所在的句子为中心，保证客户能看到"没定"的那一句。"""
+    """Quote centred on the sentence with the trigger phrase, so the client sees the undecided part."""
     flat = " ".join(str(text).split())
     m = re.search(r"open wording: “(.+)”", fs.note or "")
     if not m or len(flat) <= n:
@@ -287,7 +286,7 @@ def question_for(f: FieldDef, fs: FieldState, st: IntakeState) -> str:
     return q
 
 
-# ---------------- 客户回复 ----------------
+# ---------------- client replies ----------------
 
 GO_BACK = re.compile(r"\b(last|previous|earlier|prior) (question|one)\b|\bgo back\b|\bback to\b|"
                      r"change (my|the) (last |previous )?answer|undo", re.I)
@@ -309,7 +308,7 @@ NOTHING_TO_ADD = re.compile(r"^\W*(no|nope|none|nothing|n/?a|not really|that's (
 
 
 def classify_reply_meta(text: str) -> str | None:
-    """导航/无内容/"表里写过"：规则优先判定，不交给模型。"""
+    """Navigation, empty replies and "it is in the form" are decided by rules before the model is asked."""
     if GO_BACK.search(text):
         return "go_back"
     if COVERED.search(text) and len(text) < 120:
@@ -345,7 +344,7 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
         item = f"Client question: {text.strip()}"
         if item not in st.attorney_items:
             st.attorney_items.append(item)
-    for q in _client_questions(text):                       # 回答里顺带的问句（"Is that right?"）记给律师
+    for q in _client_questions(text):                       # questions inside an answer ("Is that right?") go to the attorney
         item = f"Client question ({f.label}): {q}"
         if item not in st.attorney_items:
             st.attorney_items.append(item)
@@ -353,7 +352,7 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
         fs.history.append({"value": fs.value, "status": fs.status, "source": fs.source})
         value: object = text.strip()
         if f.type != "choice" and (fs.source or "").startswith("form:") and fs.value not in (None, "", []):
-            value = f"{_short(fs.value, 10_000)}\n[Update in chat] {text.strip()}"   # 补充，不覆盖问卷原文
+            value = f"{_short(fs.value, 10_000)}\n[Update in chat] {text.strip()}"   # append; keep the form text
         if f.type == "choice":
             low = text.lower()
             hits = [o for o in f.options if re.search(r"\b" + re.escape(o.lower().split(" /")[0]) + r"\b", low)]

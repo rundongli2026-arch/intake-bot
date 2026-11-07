@@ -1,4 +1,4 @@
-/** 只渲染助手消息用到的极小 Markdown 子集：**粗体**、编号列表、段落。 */
+/** Renders the tiny Markdown subset assistant messages use: **bold**, numbered lists, paragraphs. */
 function inline(text: string): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((p, i) =>

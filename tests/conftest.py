@@ -5,7 +5,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-SAMPLES = sorted((ROOT.parent / "客户填写示例").glob("*.docx")) + sorted((ROOT / "samples").glob("*.docx"))
+SAMPLES = sorted((ROOT / "samples").glob("*.docx"))
 
 
 @pytest.fixture(scope="session")

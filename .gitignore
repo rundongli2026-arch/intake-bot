@@ -1,28 +1,23 @@
-# --- secrets: never commit ---
+# secrets: never commit
 api.txt
-api*.txt
-!api.example.txt
 .env
 .env.*
-!.env.example
 *.pem
 *.key
-.streamlit/secrets.toml
 
-# --- runtime data (conversation records, exports) ---
+# runtime data (conversation records, downloaded reports)
 sessions/
 exports/
 
-# --- python ---
+# python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 
-# --- node (frontend has its own .gitignore too) ---
+# node (frontend/.gitignore covers the rest)
 node_modules/
 .next/
 
-# --- local scratch ---
+# local scratch
 _to_delete/
-docs/screens/
