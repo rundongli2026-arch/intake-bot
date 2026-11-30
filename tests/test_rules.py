@@ -260,8 +260,7 @@ def test_contact_fields_keep_just_the_address_or_number(schema):
     _go_to(st, schema, "contact_email")
     engine.handle(st, schema, "ok ok, dana@pinecrest.example or just call 555-014-2291", use_llm=False)
     assert st.fields["contact_email"].value == "dana@pinecrest.example"
-    engine.handle(st, schema, "the one I just gave you, 555-014-2291", use_llm=False)
-    assert st.fields["contact_phone"].value == "555-014-2291"
+    assert st.fields["contact_phone"].value == "555-014-2291" and st.asked == ["company_address"]   # phone not asked again
 
 
 def test_same_as_above_inside_a_sentence_still_needs_the_model_but_plain_form_is_an_answer(schema):
@@ -295,3 +294,18 @@ def test_mixed_units_and_percentages_are_flagged(schema):
     _go_to(st, schema, "members")
     engine.handle(st, schema, answer={"rows": [{"name": "A", "ownership": "45%"}, {"name": "B", "ownership": "150,000 units"}]})
     assert any("some shares are given as percentages" in x for x in st.attorney_items)
+
+
+def test_go_back_only_when_the_message_asks_for_it(schema):
+    assert classify_reply_rules("can we go back to the last question?", schema) == "go_back"
+    assert classify_reply_rules("go back", schema) == "go_back"
+    long = "January 2027 would be ideal. We plan to go back to our old flour supplier next year."
+    assert classify_reply_rules(long, schema) == "answered"
+    assert classify_reply_rules("we plan to go back to our old supplier", schema) == "answered"
+
+
+def test_already_told_you_with_nothing_to_copy_is_asked_again(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "company_address")
+    engine.handle(st, schema, "I already gave you that in the last message", use_llm=False)
+    assert st.asked == ["company_address"] and st.fields["company_address"].value is None

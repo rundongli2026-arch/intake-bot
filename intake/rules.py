@@ -221,8 +221,11 @@ def current_view(st: IntakeState, schema: Schema) -> dict | None:
 
 # ---------------- reading a typed reply ----------------
 
-GO_BACK = re.compile(r"\b(last|previous|earlier|prior) (question|one)\b|\bgo back\b|\bback to\b|"
-                     r"change (my|the) (last |previous )?answer|undo", re.I)
+# Only a message that is itself a request to go back ("go back", "can we go back to the last question?"),
+# not a sentence that happens to contain the words.
+GO_BACK = re.compile(r"^\W*(ok |sorry |wait |actually |please |oops )*(can (we|i|you) |could (we|i|you) |i (want|need|would like|'d like) to |let'?s |let me )?"
+                     r"(go back|undo|back to (the |my )?(last|previous|earlier|prior)|change (my|the) (last |previous )?answer|"
+                     r"(the )?(last|previous) (question|one))\b.{0,40}$", re.I)
 NO_CONTENT = re.compile(r"^\W*(ok|okay|sure|fine|alright|decide( it)? now|i('ll| will)? decide( it)?( now)?|"
                         r"let me (decide|answer)( it)?( now)?|i (want|would like|'d like) to (answer|decide)( it| now| it now)?|"
                         r"i can answer( it| that)?( now)?)\W*$", re.I)
@@ -381,6 +384,11 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
         return
     found = EXTRACT[field_id].search(text) if field_id in EXTRACT else None
     fs.value, fs.detail, fs.status, fs.note = (found.group(0) if found else text), None, "filled", None
+    if found:                                            # "email is x, phone is y" in one reply: keep the other one too
+        for other, pattern in EXTRACT.items():
+            m, ofs = pattern.search(text.replace(found.group(0), " ")), st.fields[other]
+            if other != field_id and m and ofs.status == "missing":
+                ofs.value, ofs.status, ofs.source, ofs.evidence = m.group(0), "filled", src, text
 
 
 def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) -> str:

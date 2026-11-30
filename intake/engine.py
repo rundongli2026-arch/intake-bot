@@ -138,6 +138,8 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
         st.messages.append(Message(role="assistant", content="The intake is complete. Say \"go back\" to change your last answer."))
         return warnings
     f = schema.by_id[asked_id]
+    if kind == "answered" and REFERS_BACK.search(user_text) and len(user_text) < 80 and not suggestion_for(f, st, schema):
+        kind = "off_topic"                            # "I already told you" with nothing to copy is not an answer
     if kind in ("no_content", "off_topic"):           # nothing to record: the first re-ask is free, then it counts
         if REFERS_BACK.search(user_text) and suggestion_for(f, st, schema):
             kind = "answered"                         # "I already told you" where an earlier answer is on offer
