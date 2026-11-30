@@ -111,6 +111,10 @@ python -m pytest -q
 
 39 tests covering the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation, filling template blanks, and a check that nothing the client gave is left out of the report. They run without an API key.
 
+## Further documentation
+
+[docs/technical-documentation.md](docs/technical-documentation.md) covers data and security, and has open sections for "changing it without writing code" and "limitations and next steps", with raw notes from testing.
+
 ## Known limitations
 
 - LLCs only, and the question list mirrors one version of the firm's form.
