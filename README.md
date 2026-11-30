@@ -120,5 +120,5 @@ python -m pytest -q
 - A typed reply is recorded under the question that was asked, even if it also mentions something another question covers.
 - A typed reply that answers one part and leaves another open is recorded as answered. The open part is in the report text but not on the attorney list.
 - Documents are only listed, never uploaded.
-- Draft documents: both templates assume one fixed shape (the LLC Agreement a single member who is also the manager, in Delaware; the Initial Consent two managers and two members, in Massachusetts). Other shapes are filled as far as the content map goes and flagged for the attorney. Blanks inside Word text boxes are not replaced.
+- Draft documents: both templates assume one fixed shape (the LLC Agreement a single member who is also the manager, in Delaware; the Initial Consent two managers and two members, in Massachusetts). Other shapes are filled as far as the content map goes and flagged for the attorney.
 - Sensitive data such as SSNs is not blocked; the EIN question asks for a name only.

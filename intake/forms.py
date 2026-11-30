@@ -124,22 +124,27 @@ def _agent(st, schema):
     return fs.detail.strip(), ""
 
 
+AGENT = re.compile(r"^(.*?),\s*(\d.*)$", re.S)     # "Name, Inc., 12 Main St, ..." -> name / address starting at the street number
+
+
 def _registered_agent_name(st, schema):
     detail, why = _agent(st, schema)
     if detail is None:
         return None, "Registered agent", why
-    if "," not in detail:
-        return detail, "Registered agent", "Name and address were given together; check the split."
-    return detail.split(",", 1)[0].strip(), "Registered agent", "Split from “name, address” at the first comma."
+    m = AGENT.match(detail)
+    if not m:
+        return detail, "Registered agent", "Name and address could not be told apart; check this value."
+    return m.group(1).strip(), "Registered agent", "Split from “name, address” at the street number."
 
 
 def _registered_office_address(st, schema):
     detail, why = _agent(st, schema)
     if detail is None:
         return None, "Registered agent", why
-    if "," not in detail:
+    m = AGENT.match(detail)
+    if not m:
         return None, "Registered agent", "No address could be separated from the agent's name."
-    return detail.split(",", 1)[1].strip(), "Registered agent", "Split from “name, address” at the first comma."
+    return m.group(2).strip(), "Registered agent", "Split from “name, address” at the street number."
 
 
 def _principal_office(st, schema):
@@ -228,16 +233,18 @@ def _replace_in_paragraph(par, values: dict[str, str]) -> int:
 
 
 def _paragraphs(doc):
-    def walk(container):
-        yield from container.paragraphs
-        for t in container.tables:
-            for row in t.rows:
-                for cell in row.cells:
-                    yield from walk(cell)
-    yield from walk(doc)
+    """Every paragraph in the body, tables, headers, footers and text boxes (the firm's footers use text boxes)."""
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
+    roots, seen = [doc.element.body], set()
     for s in doc.sections:
         for part in (s.header, s.footer, s.first_page_header, s.first_page_footer, s.even_page_header, s.even_page_footer):
-            yield from walk(part)
+            if not part.is_linked_to_previous and id(part._element) not in seen:
+                seen.add(id(part._element))
+                roots.append(part._element)
+    for root in roots:
+        for p in root.iter(qn("w:p")):
+            yield Paragraph(p, None)
 
 
 def fill_docx(template: bytes, values: dict[str, str]) -> tuple[bytes, dict[str, int]]:

@@ -12,7 +12,7 @@ ANSWERS = {
     "managers": {"rows": [{"name": "Noor Aldana", "title": "CEO"}, {"name": "Felix Brandt", "title": "Cafe lead"}]},
     "members": {"rows": [{"name": "Noor Aldana", "address": "1 Wharf St, Salem MA", "ownership": "60%"},
                          {"name": "Felix Brandt", "address": "2 Wharf St, Salem MA", "ownership": "40%"}]},
-    "registered_agent": {"option": "I will name a registered agent", "detail": "Jane Roe, 12 Main St, Dover DE 19901"},
+    "registered_agent": {"option": "I will name a registered agent", "detail": "Roe Agents, Inc., 12 Main St, Dover DE 19901"},
     "company_name": "Harbor Lantern Books LLC", "principal_office": "22 Wharf Street, Salem, MA 01970",
     "partnership_representative": "Noor Aldana", "fiscal_year": "Calendar year, cash basis.",
     "already_formed": {"option": "No"},
@@ -30,7 +30,7 @@ def test_plan_follows_the_content_map(schema):
     assert b["[COMPANY NAME]"]["value"] == "Harbor Lantern Books LLC"
     assert b["[MEMBER/MANAGER NAME]"]["value"] == "Noor Aldana; Felix Brandt"
     assert "template is written for one" in b["[MEMBER/MANAGER NAME]"]["note"]
-    assert b["[REGISTERED AGENT NAME]"]["value"] == "Jane Roe"
+    assert b["[REGISTERED AGENT NAME]"]["value"] == "Roe Agents, Inc."
     assert b["[REGISTERED OFFICE ADDRESS]"]["value"] == "12 Main St, Dover DE 19901"
     assert b["[PRINCIPAL OFFICE ADDRESS]"]["value"] == "22 Wharf Street, Salem, MA 01970"
     assert not b["[DATE]"]["filled"] and form["filled"] == 6
@@ -98,3 +98,18 @@ def test_render_form_and_report_section(schema, tmp_path, monkeypatch):
     md = render_markdown(build_report(export_dict(st, schema)))
     assert "## 7. Draft documents" in md and "### LLC Agreement — 6 of 7 blanks filled" in md
     assert "| [DATE] | (left blank) |" in md
+
+
+def test_the_firms_templates_have_no_blank_the_map_misses():
+    """Runs only where the firm's templates are present (they are not committed)."""
+    import re
+
+    import pytest
+    for form in forms.load_forms():
+        path = forms.TEMPLATES / form["template"]
+        if not path.exists():
+            pytest.skip("templates not present")
+        found = set()
+        for p in forms._paragraphs(Document(str(path))):
+            found |= set(re.findall(r"\[[A-Z][A-Z0-9 /]*\]", "".join(r.text for r in p.runs)))
+        assert found == set(form["blanks"]), form["title"]
