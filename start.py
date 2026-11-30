@@ -280,7 +280,7 @@ def serve(npm, open_browser):
     servers = {}
     try:
         servers["backend"] = launch([VENV_PYTHON, "-m", "uvicorn", "backend.main:app", "--port", backend_port], ROOT, env)
-        wait_until_up(f"http://127.0.0.1:{backend_port}/api/samples", servers, 60)
+        wait_until_up(f"http://127.0.0.1:{backend_port}/api/health", servers, 60)
         servers["frontend"] = launch([npm, "run", "dev", "--", "--port", frontend_port], FRONTEND, env)
         wait_until_up(frontend_url, servers, 180)
 

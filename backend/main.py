@@ -9,25 +9,23 @@ import secrets
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
 from intake import engine, llm
 from intake.export import export_dict
-from intake.parser import ParseError, parse_docx
 from intake.report import build_report, render_docx, render_markdown
-from intake.rules import add_missing_fields, classify_reply_meta, gaps, progress
+from intake.rules import classify_reply_meta, current_view, progress
 from intake.schema import load_schema
-from intake.state import IntakeState
+from intake.state import FieldState, IntakeState
 
 ROOT = Path(__file__).resolve().parent.parent
 SESSIONS_DIR = ROOT / "sessions"
-SAMPLES_DIR = ROOT / "samples"
 SESSIONS_DIR.mkdir(exist_ok=True)
 
-app = FastAPI(title="Intake follow-up API")
+app = FastAPI(title="Intake assistant API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 schema = load_schema()
 _lock = threading.Lock()
@@ -46,7 +44,8 @@ def _load(sid: str) -> IntakeState:
     if not p.exists():
         raise HTTPException(404, "Session not found")
     st = IntakeState.model_validate_json(p.read_text(encoding="utf-8"))
-    add_missing_fields(st, schema)
+    for f in schema.fields:                       # a question added to the list after the session started
+        st.fields.setdefault(f.id, FieldState(id=f.id))
     return st
 
 
@@ -54,37 +53,14 @@ def _save(sid: str, st: IntakeState) -> None:
     _path(sid).write_text(st.model_dump_json(indent=1), encoding="utf-8")
 
 
-def _samples() -> list[Path]:
-    return sorted(SAMPLES_DIR.glob("*.docx"))
-
-
-# ---------------- view model ----------------
-
-def _view(sid: str, st: IntakeState, warnings: list[str] | None = None, changed: list[str] | None = None) -> dict:
-    sections = []
-    for sec in schema.sections:
-        rows = []
-        for f in schema.fields:
-            if f.section != sec["id"] or f.tier in ("derived", "record"):
-                continue
-            fs = st.fields[f.id]
-            rows.append({"id": f.id, "label": f.label, "tier": f.tier, "status": fs.status,
-                         "value": fs.value, "source": fs.source, "evidence": fs.evidence,
-                         "note": fs.note, "attempts": fs.attempts, "origin": f.origin})
-        applicable = [r for r in rows if r["status"] != "na"]
-        done = sum(r["status"] in ("filled", "attorney", "skipped") or
-                   (r["tier"] == "once" and r["status"] in ("vague", "undecided")) for r in applicable)
-        sections.append({"id": sec["id"], "title": sec["title"], "fields": rows,
-                         "applicable": len(applicable), "done": done})
+def _view(sid: str, st: IntakeState, warnings: list[str] | None = None) -> dict:
     return {
-        "id": sid, "form_name": st.form_name, "done": st.done, "turn": st.turn,
+        "id": sid, "done": st.done, "turn": st.turn,
         "messages": [m.model_dump() for m in st.messages],
-        "asked": st.asked, "progress": progress(st, schema), "sections": sections,
+        "current": current_view(st, schema),      # the open question and how to draw it
+        "progress": progress(st, schema),
         "attorney_items": st.attorney_items,
-        "derived": {f.id: st.fields[f.id].value for f in schema.fields if f.tier == "derived"},
-        "form_labels": {k: v.get("full_label") or v["label"] for k, v in st.form_answers.items()},
-        "open_ids": [f.id for f in gaps(st, schema)],
-        "warnings": warnings or [], "changed": changed or [],
+        "warnings": warnings or [],
     }
 
 
@@ -99,40 +75,12 @@ def health():
         return {"ok": False, "error": str(e), "model": None}
 
 
-@app.get("/api/samples")
-def samples():
-    return [{"name": p.name} for p in _samples()]
-
-
-class CreateReq(BaseModel):
-    sample: str | None = None
-    use_llm: bool = True
-
-
-def _create(data: bytes, name: str, use_llm: bool) -> dict:
-    try:
-        parsed = parse_docx(data)
-    except ParseError as e:
-        raise HTTPException(400, str(e))
-    st, warnings = engine.start(parsed, name, schema, use_llm)
+@app.post("/api/sessions")
+def create_session():
+    st = engine.start(schema)
     sid = secrets.token_hex(6)
     _save(sid, st)
-    return _view(sid, st, warnings)
-
-
-@app.post("/api/sessions")
-def create_session(req: CreateReq):
-    p = next((p for p in _samples() if p.name == req.sample), None)
-    if p is None:
-        raise HTTPException(404, "Sample not found")
-    return _create(p.read_bytes(), p.name, req.use_llm)
-
-
-@app.post("/api/sessions/upload")
-async def create_session_upload(file: UploadFile = File(...), use_llm: bool = True):
-    if not file.filename or not file.filename.lower().endswith(".docx"):
-        raise HTTPException(400, "Please upload a .docx file.")
-    return _create(await file.read(), file.filename, use_llm)
+    return _view(sid, st)
 
 
 @app.get("/api/sessions/{sid}")
@@ -141,25 +89,26 @@ def get_session(sid: str):
 
 
 class ReplyReq(BaseModel):
-    text: str
+    text: str = ""                 # a typed reply
+    answer: dict | None = None     # an answer given with buttons, rows or a checklist (see rules.record_answer)
     use_llm: bool = True
 
 
 @app.post("/api/sessions/{sid}/reply")
 def reply(sid: str, req: ReplyReq):
     text = req.text.strip()
-    if not text:
+    if not text and req.answer is None:
         raise HTTPException(400, "Empty message")
     with _lock:
         st = _load(sid)
-        if st.done and classify_reply_meta(text) != "go_back":
+        if st.done and (req.answer is not None or classify_reply_meta(text) != "go_back"):
             raise HTTPException(409, "Intake already complete")
-        before = {k: (v.value, v.status) for k, v in st.fields.items()}
-        warnings = engine.handle(st, schema, text, req.use_llm)
-        changed = [k for k, v in st.fields.items() if (v.value, v.status) != before[k]
-                   and schema.by_id[k].tier != "derived"]
+        try:
+            warnings = engine.handle(st, schema, text, req.use_llm, answer=req.answer)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         _save(sid, st)
-    return _view(sid, st, warnings, changed)
+    return _view(sid, st, warnings)
 
 
 @app.get("/api/sessions/{sid}/export.json")

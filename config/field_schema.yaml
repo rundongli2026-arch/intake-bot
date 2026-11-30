@@ -1,17 +1,23 @@
-# Field configuration (provisional, to be confirmed with the attorney team).
+# Question list (provisional, to be confirmed with the attorney team).
+# The assistant asks these one at a time, in this order, which follows the firm's intake form.
 #
-# tier: required    = must have a definite value; handed to the attorney if the client says it is
-#                     undecided or after max_attempts follow-ups
+# tier: required    = must end with a definite answer; asked again once if the client is unsure,
+#                     then handed to the attorney (max_attempts)
 #       conditional = applies only when applies_if is met, then behaves like required
-#       once        = asked once, only when blank; "to be discussed" counts as answered
-#       record      = never asked; shown in the report whenever the form has an answer
-#       derived     = never asked; inferred by rules from other answers and used only in applies_if
-# source:       form question id(s) from QUESTIONS in intake/parser.py; a list takes the first answered one
-# origin:       questionnaire = a question on the form; attorney = added at the attorney's request;
-#               derived = inferred
-# applies_if:   {field, in: [...]} / {field, eq: x} / {field, gte: n}
-# question:     the follow-up sent to the client as is (no model involved)
-# covered_hint: append "If you already covered this in your form, just say so." to the question
+#       once        = asked once; "to be discussed" or no answer is accepted
+#       record      = never asked; worked out by rules and shown in the report
+#       derived     = never asked; worked out by rules and used only in applies_if
+# kind: text / longtext = typed answer
+#       choice          = buttons (options). detail_if: options that open a detail box (detail_label)
+#       rows            = one row per person or item, with fixed columns
+#       checklist       = tick any that apply (items), each with an optional note
+# Every button-type question also takes an optional note from the client.
+# source:       question id on the firm's intake form (for reference in the report)
+# origin:       questionnaire = a question on the form; attorney = added at the attorney's request
+# applies_if:   {field, in: [...]} / {field, gte: n}
+# prefill_from: earlier fields whose answers are offered as a starting point ("same as above")
+# pick_from:    earlier rows fields whose names are offered as buttons
+# question:     the text sent to the client as is (no model involved)
 
 max_attempts: 2
 
@@ -46,490 +52,605 @@ advice_phrases:
   - would like your advice
   - recommend
 
+
 sections:
-  - {id: 1, title: "Company basics"}
-  - {id: 2, title: "Management"}
-  - {id: 3, title: "Members & contributions"}
-  - {id: 4, title: "Economics", applies_if: {field: member_count, gte: 2}}
-  - {id: 5, title: "Operating agreement terms", applies_if: {field: member_count, gte: 2}}
-  - {id: 6, title: "Tax & administration"}
-  - {id: 7, title: "Related parties & risks"}
-  - {id: 8, title: "Wrap-up"}
+  - {id: 1, title: "Client and company information"}
+  - {id: 2, title: "LLC formation"}
+  - {id: 3, title: "Management"}
+  - {id: 4, title: "Members and contributions"}
+  - {id: 5, title: "Economics", applies_if: {field: member_count, gte: 2}}
+  - {id: 6, title: "Operating agreement terms", applies_if: {field: member_count, gte: 2}}
+  - {id: 7, title: "Tax and accounting"}
+  - {id: 8, title: "Ownership and key parties"}
+  - {id: 9, title: "Background documents"}
+  - {id: 10, title: "Additional information"}
 
 fields:
-  # ---------- 1 Company basics ----------
-  - id: company_name
+  # ---------- 1 Client and company information (form section A) ----------
+  - id: company_org_name
     section: 1
-    label: Proposed LLC name
-    tier: required
-    source: [B01, A01]
-    description: Exact proposed legal name of the LLC including suffix (LLC / L.L.C.).
-    question: What exact name would you like for the LLC, including the suffix (for example "LLC")?
-  - id: formation_state
-    section: 1
-    label: State of formation
-    tier: required
-    source: A08
-    description: The single state where the LLC will be (or was) formed. Vague if the client names two states or says no preference.
-    question: Which state would you like to form the LLC in (for example, Delaware or Massachusetts)? If you're unsure, just say so and I'll flag it for the attorney.
-  - id: formation_date
-    section: 1
-    label: Formation date / target date
-    tier: required
-    source: A09
-    description: Actual formation date if already formed, otherwise a target filing date. Vague if neither a date nor a target month is given.
-    question: Has the LLC already been formed? If yes, on what date; if not, what is your target filing date?
-  - id: principal_office
-    section: 1
-    label: Principal office address
-    tier: required
-    source: B03
-    description: Principal office address where company records will be kept. "Same as company address" is acceptable if the company address is a full address.
-    question: What is the principal office address where the company's records will be kept?
-  - id: registered_agent
-    section: 1
-    label: Registered agent
-    tier: required
-    source: B04
-    description: Registered agent name and registered office address, or a clear instruction that the firm should arrange a commercial registered agent.
-    question: Who will serve as the registered agent, and at what address? If you'd like the firm to arrange a commercial registered agent, just let me know.
-  - id: alternate_names
-    section: 1
-    label: Alternate names
+    label: Company / organization name
     tier: once
-    source: B02
-    question: Do you have any alternate names in case your first choice isn't available?
-  - id: business_purpose
-    section: 1
-    label: Business purpose
-    tier: once
-    source: B05
-    question: Briefly, what will the LLC's business purpose or intended activities be?
-  - id: industry
-    section: 1
-    label: Industry / business description
-    tier: once
-    source: A10
-    question: What industry does the company operate in (for example healthcare, securities, retail, hospitality)?
-  - id: regulatory_issues
-    section: 1
-    label: Regulatory / licensing / compliance issues
-    tier: once
-    origin: attorney
-    description: Any regulatory, licensing or compliance issues (e.g. FDA, HIPAA, banking, cannabis licensing). Often mentioned inside the industry description.
-    question: Are there any regulatory, licensing or compliance issues we should be aware of?
-    covered_hint: true
+    source: A01
+    question: What is the name of your company or organization?
   - id: primary_contact
     section: 1
     label: Primary contact
     tier: once
-    source: [A02]
-    question: Who should be the primary contact for this matter?
+    source: A02
+    question: Who is the primary contact for this matter, and what is their title?
   - id: contact_email
     section: 1
     label: Contact email
     tier: once
-    source: [A03]
+    source: A03
     question: What email address should we use to reach the primary contact?
   - id: contact_phone
     section: 1
     label: Contact phone
     tier: once
-    source: [A04]
+    source: A04
     question: What phone number should we use to reach the primary contact?
   - id: company_address
     section: 1
     label: Company address
     tier: once
-    source: [A05]
-    question: What is the company's current mailing address?
+    source: A05
+    question: What is the company's address?
   - id: website
     section: 1
     label: Website
     tier: once
-    source: [A06]
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Website address
+    source: A06
     question: Does the company have a website?
+  - id: entity_type
+    section: 1
+    label: Entity type
+    tier: once
+    source: A07
+    placeholder: "For example: Limited Liability Company (LLC)"
+    question: What type of entity do you want to form?
+  - id: formation_state
+    section: 1
+    label: State of formation
+    tier: required
+    source: A08
+    question: Which state would you like to form the LLC in (for example, Delaware or Massachusetts)?
+  - id: already_formed
+    section: 1
+    label: Already formed?
+    tier: required
+    kind: choice
+    options: ["Yes", "No"]
+    source: A09
+    question: Has the LLC already been formed?
+  - id: formation_date
+    section: 1
+    label: Formation date
+    tier: conditional
+    source: A09
+    applies_if: {field: already_formed, in: ["Yes"]}
+    question: On approximately what date was it formed?
+  - id: target_formation_date
+    section: 1
+    label: Target formation date
+    tier: conditional
+    source: A09
+    applies_if: {field: already_formed, in: ["No"]}
+    question: When would you like it to be formed? A target month is fine.
+  - id: filed_documents
+    section: 1
+    label: Documents already filed
+    tier: conditional
+    kind: longtext
+    origin: attorney
+    applies_if: {field: already_formed, in: ["Yes"]}
+    question: Which documents have already been filed with the state, and when?
+  - id: industry
+    section: 1
+    label: Industry / business description
+    tier: once
+    kind: longtext
+    source: A10
+    question: What industry is the company in, and what does the business do?
+  - id: regulatory_issues
+    section: 1
+    label: Regulatory / licensing / compliance issues
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Which ones?
+    origin: attorney
+    question: Does the business need any licence, permit or regulatory approval to operate (for example FDA, HIPAA, banking, cannabis)?
   - id: referral
     section: 1
     label: Referral source
     tier: once
     source: A11
     question: How were you referred to the firm?
-  - id: already_formed
-    section: 1
-    label: Already formed? (derived)
-    tier: derived
-    type: bool
-    description: True only if the answers say the LLC has already been filed/formed with a state; false if it is not yet formed.
-  - id: filed_documents
-    section: 1
-    label: Documents already filed
-    tier: conditional
-    origin: attorney
-    applies_if: {field: already_formed, eq: true}
-    description: Documents already filed with the Secretary of State or another agency, and when.
-    question: Since the LLC already exists, which documents have been filed with the Secretary of State or another agency so far (for example the certificate of organization or annual reports)?
-  - id: entity_type
-    section: 1
-    label: Entity type
-    tier: record
-    source: A07
 
-  # ---------- 2 Management ----------
-  - id: management_structure
+  # ---------- 2 LLC formation (form section B) ----------
+  - id: company_name
     section: 2
-    label: Management structure
+    label: Proposed LLC name
     tier: required
-    type: choice
-    options: [Member-managed, Manager-managed, Board-managed, Other / hybrid structure]
-    source: C01
-    description: How the LLC will be managed. Vague if qualified as temporary ("for now") or contradicted elsewhere.
-    question: How would you like the LLC to be managed - member-managed, manager-managed, board-managed, or another structure?
-  - id: authorized_signers
+    source: B01
+    prefill_from: [company_org_name]
+    question: What exact name would you like for the LLC, including the suffix (for example "LLC")?
+  - id: alternate_names
     section: 2
-    label: Officers / signing & bank authority
+    label: Alternate names
+    tier: once
+    kind: longtext
+    source: B02
+    question: Do you have any alternate names in case your first choice isn't available?
+  - id: principal_office
+    section: 2
+    label: Principal office address
     tier: required
-    source: C05
-    description: Officers and the people authorised to sign contracts, open bank accounts and bind the LLC, with any limits.
-    question: Who will be the officers, and who should have authority to sign contracts, open bank accounts and otherwise bind the company?
-  - id: day_to_day_control
+    source: B03
+    prefill_from: [company_address]
+    question: What is the principal office address where the company's records will be kept?
+  - id: registered_agent
     section: 2
-    label: Day-to-day control
-    tier: once
-    origin: attorney
-    description: Who runs day-to-day operations and business decisions.
-    question: Who will have day-to-day control of the company's operations and business decisions?
-    covered_hint: true
-  - id: member_managers
-    section: 2
-    label: Members authorised to manage
-    tier: conditional
-    source: C02
-    applies_if: {field: management_structure, in: [Member-managed]}
-    description: Each member authorised to manage or bind the LLC, their role and any limits on authority.
-    question: Which members will be authorised to manage or bind the LLC, and are there any limits on their authority?
-  - id: managers
-    section: 2
-    label: Managers
-    tier: conditional
-    source: C03
-    applies_if: {field: management_structure, in: [Manager-managed]}
-    description: Each manager, whether they are also a member, and any limits on authority.
-    question: Who will be the manager(s)? For each, are they also a member, and are there any limits on their authority?
-  - id: board_members
-    section: 2
-    label: Board members
-    tier: conditional
-    source: C04
-    applies_if: {field: management_structure, in: [Board-managed]}
-    description: Each board member, their role, who appoints them, and voting vs observer status.
-    question: Who will sit on the board? For each person, who appoints them and do they have voting or observer status?
-  - id: other_structure_details
-    section: 2
-    label: Other / hybrid structure details
-    tier: conditional
-    applies_if: {field: management_structure, in: [Other / hybrid structure]}
-    description: Description of the other or hybrid management structure.
-    question: Could you describe the management structure you have in mind?
-  - id: approval_required
-    section: 2
-    label: Actions requiring approval?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: C06
-    question: Should any actions require approval from the members, managers or board (for example issuing equity, taking on debt or selling the company)?
-  - id: approval_details
-    section: 2
-    label: Approval thresholds / reserved matters
-    tier: conditional
-    source: C07
-    applies_if: {field: approval_required, in: ["Yes"]}
-    description: Which decisions need approval and the threshold (majority, unanimous, etc.).
-    question: Which decisions should require approval, and at what threshold (for example majority or unanimous)?
-
-  # ---------- 3 Members & contributions ----------
-  - id: members
-    section: 3
-    label: Initial members
+    label: Registered agent
     tier: required
-    source: D01
-    description: Each initial member with name, address, email, individual or entity. Unissued incentive pools and investors whose investment has not closed are not members - mark vague if they are mixed into the list, or if a member's name or contact details are missing.
-    question: Who will be the initial members? For each, please share their full name, address, email, and whether they are an individual or an entity.
-  - id: ownership
-    section: 3
-    label: Ownership percentages
-    tier: required
-    source: D01
-    description: Ownership percentage or units for each initial member. Vague if estimates, if the total does not add up, or if promised equity is noted as not reflected.
-    question: What percentage (or number of units) will each member own?
-  - id: contributions
-    section: 3
-    label: Contributions
-    tier: required
-    source: D02
-    description: What each member contributes (cash amount, services, IP, property) and whether anything is outstanding.
-    question: What will each member contribute (cash, services, intellectual property, property, etc.), and is any contribution still outstanding?
-  - id: outside_investment
-    section: 3
-    label: Outside investment plans
+    kind: choice
+    options: [I will name a registered agent, Please have the firm arrange one]
+    detail_if: [I will name a registered agent]
+    detail_label: Registered agent name and registered office address
+    source: B04
+    question: Who will serve as the registered agent?
+  - id: business_purpose
+    section: 2
+    label: Business purpose
     tier: once
-    origin: attorney
-    question: Do you expect to raise outside investment? If so, roughly when?
-    covered_hint: true
-  - id: promised_equity
-    section: 3
-    label: Equity promised to others
-    tier: once
-    origin: attorney
-    description: Equity, options, SAFEs or other ownership promised to anyone not listed as a member.
-    question: Has anyone else been promised equity, options or another ownership interest?
-    covered_hint: true
-  - id: loans
-    section: 3
-    label: Loans to the company
-    tier: once
-    origin: attorney
-    question: Has anyone loaned, or does anyone plan to loan, money to the company?
-    covered_hint: true
-  - id: member_count
-    section: 3
-    label: Number of members (derived)
-    tier: derived
-    type: int
-    description: Number of people or entities who will hold membership interests as part of this formation (include founders joining as part of this set-up; exclude unissued incentive pools and investors whose investment has not closed).
-  - id: ip_origin
-    section: 3
-    label: IP ownership & origin
-    tier: once
-    origin: attorney
-    description: Who currently owns the company's IP and whether any of it was developed through an employer, university or other third party.
-    question: Who currently owns the company's intellectual property (code, inventions, designs, brand), and was any of it developed through an employer, university or other third party?
-    covered_hint: true
-  - id: founder_agreements
-    section: 3
-    label: Founders' existing agreements
-    tier: once
-    origin: attorney
-    description: Employment, IP assignment, non-compete or other agreements of any founder that could affect the company.
-    question: Are any founders subject to employment, IP assignment or other agreements (current or former) that could affect the company?
-    covered_hint: true
-
-  # ---------- 4 Economics (only if 2+ members) ----------
-  - id: pro_rata_distributions
-    section: 4
-    label: Distributions follow ownership?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: D03
-    question: Will profits, losses and distributions follow ownership percentages?
-  - id: distribution_details
-    section: 4
-    label: Special allocation / distribution terms
-    tier: conditional
-    source: D04
-    applies_if: {field: pro_rata_distributions, in: ["No"]}
-    question: Could you describe the special allocation, preferred return or distribution arrangement you have in mind?
-  - id: capital_calls
-    section: 4
-    label: Capital calls?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: D05
-    question: Will the LLC have capital calls or required additional contributions?
-  - id: capital_call_details
-    section: 4
-    label: Capital call terms
-    tier: conditional
-    source: D06
-    applies_if: {field: capital_calls, in: ["Yes"]}
-    question: For capital calls, what timing, amounts, approval requirements and consequences of not funding do you have in mind?
-  - id: compensation
-    section: 4
-    label: Compensation / reimbursement?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: D07
-    question: Should any member, manager or officer receive compensation, guaranteed payments, fees or reimbursement?
-  - id: compensation_details
-    section: 4
-    label: Compensation details
-    tier: conditional
-    source: D08
-    applies_if: {field: compensation, in: ["Yes"]}
-    question: Could you describe the compensation or reimbursement arrangements?
-
-  # ---------- 5 Operating agreement terms (only if 2+ members) ----------
-  - id: transfer_restrictions
-    section: 5
-    label: Transfer restrictions?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: E01
-    question: Do you want any restrictions on transfers, sales or pledges of membership interests?
-  - id: transfer_details
-    section: 5
-    label: Transfer restriction details
-    tier: conditional
-    source: E02
-    applies_if: {field: transfer_restrictions, in: ["Yes"]}
-    question: What transfer restrictions do you want (for example consent rights, rights of first refusal, permitted transfers)?
-  - id: exit_events
-    section: 5
-    label: Member exit (death, departure, etc.)
-    tier: once
-    source: E03
-    question: What should happen if a member dies, becomes disabled, resigns or otherwise leaves the LLC?
-  - id: vesting
-    section: 5
-    label: Founder vesting
-    tier: once
-    origin: attorney
-    description: Whether any founder equity is subject to vesting, and on what schedule.
-    question: Will any founder's equity be subject to vesting?
-    covered_hint: true
-  - id: buy_sell_rights
-    section: 5
-    label: Buy-sell / drag / tag rights?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: E04
-    question: Should the operating agreement include buy-sell, drag-along, tag-along or deadlock provisions?
-  - id: buy_sell_details
-    section: 5
-    label: Buy-sell details
-    tier: conditional
-    source: E05
-    applies_if: {field: buy_sell_rights, in: ["Yes"]}
-    question: Could you describe the buy-sell, drag-along, tag-along or deadlock provisions you'd like?
-  - id: fiduciary_duties
-    section: 5
-    label: Modified fiduciary duties?
-    tier: once
-    type: choice
-    options: ["Yes", "No", To be discussed]
-    source: E06
-    question: Should any member, manager or board member have limited or modified fiduciary duties, or be allowed to pursue other business opportunities?
-  - id: confidentiality_ip
-    section: 5
-    label: Confidentiality / non-compete / IP expectations
-    tier: once
-    source: E07
-    question: Do you have any expectations about confidentiality, non-competition, non-solicitation or IP ownership?
-
-  # ---------- 6 Tax & administration ----------
-  - id: tax_classification
-    section: 6
-    label: Expected tax classification
-    tier: once
-    type: choice
-    options: [Disregarded Entity, Partnership, S-Corporation, C-Corporation, Unknown / to discuss with tax advisor]
-    source: B08
-    question: What tax classification do you expect for the LLC (disregarded entity, partnership, S-corp, C-corp), or is that still to be discussed?
-  - id: partnership_representative
-    section: 6
-    label: Partnership representative
-    tier: once
-    source: E08
-    question: Who should serve as the partnership representative for tax purposes, if applicable?
-  - id: fiscal_year
-    section: 6
-    label: Fiscal year / accounting
-    tier: once
-    source: E09
-    question: What fiscal year and accounting method should the company use?
+    kind: longtext
+    source: B05
+    question: Briefly, what will the LLC's business purpose or intended activities be?
   - id: ein_needed
-    section: 6
+    section: 2
     label: EIN needed?
     tier: once
-    type: choice
+    kind: choice
     options: ["Yes", "No", Unknown]
     source: B06
-    question: Would you like the firm to apply for an EIN on the company's behalf?
+    question: Will the LLC need an EIN (a federal tax ID number) that the firm should apply for?
   - id: ein_responsible_party
-    section: 6
+    section: 2
     label: EIN responsible party
     tier: conditional
     source: B07
     applies_if: {field: ein_needed, in: ["Yes"]}
-    description: Name of the EIN responsible party only. Never collect SSNs - the firm calls for those details separately.
     question: Who should be listed as the responsible party for the EIN? (Just the name - the firm will call for any other details.)
+  - id: tax_classification
+    section: 2
+    label: Expected tax classification
+    tier: once
+    kind: choice
+    options: [Disregarded Entity, Partnership, S-Corporation, C-Corporation, Unknown / to discuss with tax advisor]
+    source: B08
+    question: What tax classification do you expect for the LLC?
   - id: cpa_consulted
-    section: 6
+    section: 2
     label: CPA consulted?
     tier: once
-    type: choice
+    kind: choice
     options: ["Yes", "No"]
     source: B09
     question: Has a CPA or tax advisor been consulted about the LLC structure?
   - id: cpa_details
-    section: 6
+    section: 2
     label: CPA / tax advisor details
     tier: conditional
+    kind: longtext
     source: B10
     applies_if: {field: cpa_consulted, in: ["Yes"]}
     question: Who is the advisor, and did they give any tax-related instructions we should know about?
 
-  # ---------- 7 Related parties & risks ----------
-  - id: other_parties
+  # ---------- 3 Management (form section C) ----------
+  - id: management_structure
+    section: 3
+    label: Management structure
+    tier: required
+    kind: choice
+    options: [Member-managed, Manager-managed, Board-managed, Other / hybrid structure]
+    source: C01
+    question: How will the LLC be managed?
+  - id: member_managers
+    section: 3
+    label: Members authorised to manage
+    tier: conditional
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: title, label: Title or role}
+      - {key: contact, label: Contact information}
+      - {key: limits, label: Any limits on authority}
+    source: C02
+    applies_if: {field: management_structure, in: [Member-managed]}
+    question: Which members will be authorised to manage or bind the LLC?
+  - id: managers
+    section: 3
+    label: Managers
+    tier: conditional
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: member, label: Member or non-member}
+      - {key: title, label: Title or role}
+      - {key: contact, label: Contact information}
+      - {key: limits, label: Any limits on authority}
+    source: C03
+    applies_if: {field: management_structure, in: [Manager-managed]}
+    question: Who will be the manager(s)?
+  - id: board_members
+    section: 3
+    label: Board members
+    tier: conditional
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: title, label: Title or role}
+      - {key: appointed_by, label: Appointing member or group}
+      - {key: voting, label: Voting or observer status}
+      - {key: contact, label: Contact information}
+    source: C04
+    applies_if: {field: management_structure, in: [Board-managed]}
+    question: Who will sit on the board?
+  - id: other_structure_details
+    section: 3
+    label: Other / hybrid structure details
+    tier: conditional
+    kind: longtext
+    applies_if: {field: management_structure, in: [Other / hybrid structure]}
+    question: Could you describe the management structure you have in mind?
+  - id: authorized_signers
+    section: 3
+    label: Officers / signing & bank authority
+    tier: required
+    kind: longtext
+    source: C05
+    question: Who should have authority to sign contracts, open bank accounts, hire employees or otherwise bind the company, and are there any limits on that authority?
+  - id: day_to_day_control
+    section: 3
+    label: Day-to-day control
+    tier: once
+    origin: attorney
+    pick_from: [member_managers, managers, board_members]
+    question: Who runs the company day to day?
+  - id: approval_required
+    section: 3
+    label: Actions requiring approval?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: C06
+    question: Should any actions require approval from the members, managers or board (for example issuing equity, taking on debt or selling the company)?
+  - id: approval_details
+    section: 3
+    label: Approval thresholds / reserved matters
+    tier: conditional
+    kind: longtext
+    source: C07
+    applies_if: {field: approval_required, in: ["Yes"]}
+    question: Which decisions should require approval, and at what threshold (for example majority or unanimous)?
+
+  # ---------- 4 Members and contributions (form section D, first part) ----------
+  - id: members
+    section: 4
+    label: Initial members
+    tier: required
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: address, label: Address}
+      - {key: email, label: Email}
+      - {key: ownership, label: Ownership percentage or units, required: true}
+      - {key: type, label: Individual or entity}
+    source: D01
+    question: Who will be the initial members, and what share will each own?
+  - id: ownership
+    section: 4
+    label: Ownership percentages
+    tier: record
+    source: D01
+  - id: member_count
+    section: 4
+    label: Number of members
+    tier: derived
+  - id: promised_equity
+    section: 4
+    label: Equity promised to others
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Who, and what were they promised?
+    origin: attorney
+    question: Has anyone not listed above been promised equity, options or any other ownership interest?
+  - id: contributions
+    section: 4
+    label: Contributions
+    tier: required
+    kind: longtext
+    source: D02
+    question: What will each member contribute (cash, services, intellectual property, property, etc.), and is any contribution still outstanding?
+  - id: outside_investment
+    section: 4
+    label: Outside investment plans
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Roughly when?
+    origin: attorney
+    question: Do you plan to raise money from outside investors?
+  - id: loans
+    section: 4
+    label: Loans to the company
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Who is lending, and how much?
+    origin: attorney
+    question: Has anyone lent, or agreed to lend, money to the company?
+  - id: ip_origin
+    section: 4
+    label: Existing IP
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Who owns it now?
+    origin: attorney
+    question: Will the company use any IP (code, inventions, designs, brand) created before it was formed?
+  - id: ip_third_party
+    section: 4
+    label: IP created at an employer or university
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Please describe
+    origin: attorney
+    applies_if: {field: ip_origin, in: ["Yes"]}
+    question: Was any of it created at an employer or university, or with outside funding?
+  - id: founder_agreements
+    section: 4
+    label: Founders' existing agreements
+    tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Who, and which agreement?
+    origin: attorney
+    question: Is any founder bound by an agreement with a current or former employer or university (employment, IP assignment, non-compete)?
+
+  # ---------- 5 Economics (form section D, second part; only if 2+ members) ----------
+  - id: pro_rata_distributions
+    section: 5
+    label: Distributions follow ownership?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: D03
+    question: Will profits, losses and distributions follow ownership percentages?
+  - id: distribution_details
+    section: 5
+    label: Special allocation / distribution terms
+    tier: conditional
+    kind: longtext
+    source: D04
+    applies_if: {field: pro_rata_distributions, in: ["No"]}
+    question: Could you describe the special allocation, preferred return or distribution arrangement you have in mind?
+  - id: capital_calls
+    section: 5
+    label: Capital calls?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: D05
+    question: Will the LLC have capital calls or required additional contributions?
+  - id: capital_call_details
+    section: 5
+    label: Capital call terms
+    tier: conditional
+    kind: longtext
+    source: D06
+    applies_if: {field: capital_calls, in: ["Yes"]}
+    question: For capital calls, what timing, amounts, approval requirements and consequences of not funding do you have in mind?
+  - id: compensation
+    section: 5
+    label: Compensation / reimbursement?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: D07
+    question: Should any member, manager, board member or officer receive compensation, guaranteed payments, fees or reimbursement?
+  - id: compensation_details
+    section: 5
+    label: Compensation details
+    tier: conditional
+    kind: longtext
+    source: D08
+    applies_if: {field: compensation, in: ["Yes"]}
+    question: Could you describe the compensation or reimbursement arrangements?
+
+  # ---------- 6 Operating agreement terms (form section E; only if 2+ members) ----------
+  - id: transfer_restrictions
+    section: 6
+    label: Transfer restrictions?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: E01
+    question: Do you want any restrictions on transfers, sales, pledges or assignments of membership interests?
+  - id: transfer_details
+    section: 6
+    label: Transfer restriction details
+    tier: conditional
+    kind: longtext
+    source: E02
+    applies_if: {field: transfer_restrictions, in: ["Yes"]}
+    question: What transfer restrictions do you want (for example consent rights, rights of first refusal, permitted transfers)?
+  - id: exit_events
+    section: 6
+    label: Member exit (death, departure, etc.)
+    tier: once
+    kind: longtext
+    source: E03
+    question: What should happen if a member dies, becomes disabled, resigns, is terminated, divorces, files for bankruptcy or otherwise leaves the LLC?
+  - id: vesting
+    section: 6
+    label: Founder vesting
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    detail_if: ["Yes"]
+    detail_label: What schedule do you have in mind?
+    origin: attorney
+    question: Will any founder's equity vest over time?
+  - id: buy_sell_rights
+    section: 6
+    label: Buy-sell / drag / tag rights?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: E04
+    question: Should the operating agreement include buy-sell, call, put, drag-along or tag-along rights, or deadlock procedures?
+  - id: buy_sell_details
+    section: 6
+    label: Buy-sell details
+    tier: conditional
+    kind: longtext
+    source: E05
+    applies_if: {field: buy_sell_rights, in: ["Yes"]}
+    question: Could you describe the buy-sell, drag-along, tag-along or deadlock provisions you'd like?
+  - id: fiduciary_duties
+    section: 6
+    label: Modified fiduciary duties?
+    tier: once
+    kind: choice
+    options: ["Yes", "No", To be discussed]
+    source: E06
+    question: Should any member, manager or board member have limited, modified or waived fiduciary duties, or be allowed to pursue other business opportunities?
+  - id: confidentiality_ip
+    section: 6
+    label: Confidentiality / non-compete / IP expectations
+    tier: once
+    kind: longtext
+    source: E07
+    question: Do you have any expectations about confidentiality, non-competition, non-solicitation, IP ownership or related-party transactions?
+
+  # ---------- 7 Tax and accounting (form questions E08, E09) ----------
+  - id: partnership_representative
     section: 7
+    label: Partnership representative
+    tier: once
+    source: E08
+    question: Who should serve as the tax matters partner / partnership representative, if applicable?
+  - id: fiscal_year
+    section: 7
+    label: Fiscal year / accounting
+    tier: once
+    kind: longtext
+    source: E09
+    question: What fiscal year, accounting method, record-keeping and financial reporting should the company use?
+
+  # ---------- 8 Ownership and key parties (form section F) ----------
+  - id: key_stakeholders
+    section: 8
+    label: Owners and key stakeholders
+    tier: once
+    kind: longtext
+    source: F01
+    prefill_from: [members]
+    question: Who are the company's owners, members or other key stakeholders?
+  - id: decision_makers
+    section: 8
+    label: Directors, managers, officers and decision-makers
+    tier: once
+    kind: longtext
+    source: F02
+    prefill_from: [member_managers, managers, board_members]
+    question: Who are the directors, managers, officers or other authorised decision-makers?
+  - id: other_parties
+    section: 8
     label: Other parties involved?
     tier: once
-    type: choice
+    kind: choice
     options: ["Yes", "No"]
     source: F03
-    question: Are there any other parties involved - investors, lenders, landlords, vendors or business partners?
+    question: Are there any other parties involved - counterparties, investors, lenders, landlords, tenants, vendors or business partners?
   - id: other_parties_list
-    section: 7
+    section: 8
     label: Other parties
     tier: conditional
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: role, label: Role}
     source: F04
     applies_if: {field: other_parties, in: ["Yes"]}
     question: Please list those other parties and their roles.
-  - id: disputes
-    section: 7
-    label: Disputes / government inquiries
-    tier: once
-    source: H01
-    question: Are there any actual or potential disputes, claims, government inquiries or other sensitive issues?
-  - id: adverse_parties
-    section: 7
-    label: Potentially adverse parties
-    tier: once
-    source: H02
-    question: Are there any individuals or companies that may be adverse to the company, so the firm can run its conflict check?
+
+  # ---------- 9 Background documents (form section G) ----------
   - id: background_documents
-    section: 7
+    section: 9
     label: Background documents available
     tier: once
+    kind: checklist
+    items:
+      - Certificate of Organization / Articles of Organization, if already filed
+      - Any existing or draft operating agreement, term sheet, side letter or member agreement
+      - Member list, ownership schedule, capitalization table or contribution schedule
+      - Any prior consents, resolutions or written approvals of members, managers or board members
+      - Tax, accounting or CPA guidance regarding entity classification, allocations, distributions or EIN matters
+      - Contracts, proposals, term sheets, letters of intent, leases, licenses, permits or financing documents relevant to the LLC
+      - Relevant emails, notices, correspondence or diligence materials
+      - Any deadlines, agency notices, transaction documents or other time-sensitive materials
     source: G01
-    description: Existing documents the client can provide (term sheets, licences, leases, contracts, agreements). This demo only lists them; no uploads.
-    question: Are there existing documents we should know about - for example term sheets, investor commitments, licences, leases, major contracts or other agreements? (Just list them for now.)
-  - id: key_stakeholders
-    section: 7
-    label: Owners and key stakeholders
-    tier: record
-    source: F01
-  - id: decision_makers
-    section: 7
-    label: Directors, managers, officers and decision-makers
-    tier: record
-    source: F02
+    question: Which of these documents do you have? Tick any that apply. (This demo only lists them; nothing is uploaded.)
 
-  # ---------- 8 Wrap-up ----------
-  - id: open_items
-    section: 8
-    label: Undecided items for attorney advice
+  # ---------- 10 Additional information (form section H) ----------
+  - id: disputes
+    section: 10
+    label: Disputes / government inquiries
     tier: once
+    kind: choice
+    options: ["Yes", "No"]
+    detail_if: ["Yes"]
+    detail_label: Please describe
+    source: H01
+    question: Are there any actual or potential disputes, claims, government inquiries, notices, threatened litigation or other sensitive issues?
+  - id: adverse_parties
+    section: 10
+    label: Potentially adverse or involved parties
+    tier: once
+    kind: rows
+    columns:
+      - {key: name, label: Name, required: true}
+      - {key: role, label: Relationship to the matter}
+    source: H02
+    question: Are there any individuals or companies that may be adverse to, or involved in, the matter, so the firm can run its conflict check?
+  - id: open_items
+    section: 10
+    label: Items for attorney advice
+    tier: once
+    kind: longtext
     origin: attorney
-    question: Lastly, are there any other items still undecided that you'd like the attorney to advise on?
+    question: Is there anything else you would like the attorney's advice on?
   - id: other_information
-    section: 8
+    section: 10
     label: Other information from the client
-    tier: record
+    tier: once
+    kind: longtext
     source: H03
+    question: Lastly, is there any other information you think would be helpful for us to know before we speak with you?

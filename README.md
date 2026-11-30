@@ -1,20 +1,19 @@
-# LLC intake follow-up assistant
+# LLC intake assistant
 
-A client fills in the firm's *General Corporate Client Intake Form* (Word). This bot reads the form, asks about only the answers that are missing or undecided, one question at a time, and produces a handoff report for the attorney.
+The assistant asks a client the questions on the firm's *General Corporate Client Intake Form*, plus the questions the attorneys added, one at a time in a chat. Choice questions are answered with buttons, lists of people row by row, and the rest by typing. At the end it produces a handoff report for the attorney.
 
-> Demo only, not legal advice. Use synthetic or anonymized data only. Field rules are provisional until the attorney team confirms them.
+> Demo only, not legal advice. Use synthetic or anonymized data only. Question rules are provisional until the attorney team confirms them.
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A[Client's intake form .docx] --> B[Parse the 53 questions<br/>rules only]
-    B --> C[Field table<br/>each field: filled / missing / undecided / vague]
-    C --> D{Any gap left?}
-    D -- yes --> E[Ask one question<br/>from a fixed template]
-    E --> F[Client replies]
-    F --> G[Model classifies the reply<br/>the only model call]
-    G --> H[Rules record the reply<br/>verbatim]
+    A[Question list<br/>config/field_schema.yaml] --> D{Any question left?}
+    D -- yes --> E[Ask the next question<br/>fixed wording]
+    E --> F{How did the client answer?}
+    F -- buttons, rows, checklist --> H[Rules record the answer as given]
+    F -- typed --> G[Model labels the reply<br/>the only model call]
+    G --> H
     H --> D
     D -- no --> I[Handoff report<br/>Word / Markdown / JSON]
 ```
@@ -23,24 +22,24 @@ Everything is deterministic except one step:
 
 | Step | Done by | Details |
 |---|---|---|
-| Read the form | Rules | Blank = missing. "To be discussed" or "Unknown" ticked = undecided. Several options ticked, or text with nothing ticked = vague. Text containing a phrase from `undecided_phrases` or `advice_phrases` (such as *TBD*, *not sure*, *should we*) = undecided, and any question the client wrote goes on the attorney list. |
-| Pick the next question | Rules | Required fields first, then conditional, then ask-once. One per turn. |
-| Word the question | Rules | A fixed template that quotes the client's own text: *In the question "…", you wrote: "…". This part still seems open. …* |
-| Understand the reply | **Model** | Returns two labels only: the kind of reply (answered, undecided, legal question, off topic, go back, covered in the form) and which field it answers. It never writes text for the client. Without an API key, rules do this step less accurately. |
-| Record the reply | Rules | The client's words are stored as written. Legal questions are not answered; they go on the attorney list. A required field still open after 2 attempts, or one the client hands off, is marked *For attorney*. |
-| Build the report | Rules | Every answer on the form appears in the report, including answers the rules did not follow up on. |
+| Pick the next question | Rules | The order of the question list, which follows the firm's form. One per turn. A question with a condition is asked only when an earlier answer triggers it. |
+| Word the question | Rules | The fixed text in the question list. |
+| Record a button, row or checklist answer | Rules | Stored exactly as selected, with the optional note. The model is not involved. |
+| Understand a typed reply | **Model** | Returns one label only: answered, undecided, legal question, off topic, go back, or no content. It never writes text for the client and never fills in an answer. Without an API key, rules do this step less accurately. |
+| Record a typed reply | Rules | The client's words are stored as written. Legal questions are not answered; they go on the attorney list, as do questions and requests for advice written inside an answer or a note. |
+| Decide what is still open | Rules | An undecided answer to a required question is asked once more; still open after 2 asks, or left to the attorney by the client, it is marked *For attorney*. |
+| Build the report | Rules | Every answer, detail and note the client gave appears in the report. |
 
-Field tiers, set in `config/field_schema.yaml`:
+Question tiers, set in `config/field_schema.yaml`:
 
-| Tier | Count | Asked when | Example |
+| Tier | Count | Behaviour | Example |
 |---|---|---|---|
-| `required` | 10 | Missing, vague or undecided, up to 2 times | State of formation |
-| `conditional` | 14 | Same as required, but only when its condition holds | Capital call terms, only if capital calls = Yes |
-| `once` | 36 | Blank, once; "to be discussed" counts as answered | Fiscal year |
-| `record` | 4 | Never; shown in the report when the form has an answer | Entity type |
-| `derived` | 2 | Never; inferred by rules and used only in conditions | Number of members |
+| `required` | 9 | Must end with a definite answer or go to the attorney; asked up to 2 times | State of formation |
+| `conditional` | 16 | Same as required, but only when its condition holds | Capital call terms, only if capital calls = Yes |
+| `once` | 42 | Asked once; "to be discussed", "not sure yet" or no answer is accepted | Fiscal year |
+| `record` / `derived` | 2 | Never asked; worked out by rules | Number of members |
 
-Ten fields are questions the attorney added that are not on the form: regulation, day-to-day control, outside investment, promised equity, loans, IP origin, founder agreements, vesting, documents already filed (asked only if the company already exists) and open items for the attorney, which closes the conversation. The rest are always asked, with "If you already covered this in your form, just say so." appended.
+Question kinds: `text`, `longtext`, `choice` (buttons, with an optional detail box), `rows` (one row per person or item) and `checklist`. 11 of the questions were added at the attorneys' request (`origin: attorney`); the other 56 askable questions cover all 53 questions on the firm's form.
 
 ## Quick start
 
@@ -60,7 +59,7 @@ python start.py
 
 On macOS or Linux, use `python3 start.py`.
 
-Paste your API key when asked (the input stays hidden). The script checks Python and Node.js, saves the key to the git-ignored `api.txt`, installs everything, starts both servers and opens the app. Click a form under **Samples** to start a conversation; press `Ctrl+C` to stop. The first run takes a few minutes, later runs start in seconds.
+Paste your API key when asked (the input stays hidden). The script checks Python and Node.js, saves the key to the git-ignored `api.txt`, installs everything, starts both servers and opens the app. Click **Start a new intake** to begin; press `Ctrl+C` to stop. The first run takes a few minutes, later runs start in seconds.
 
 `python start.py --reset-key` replaces the saved key. `--no-browser` skips opening a browser tab. If port 8000 or 3000 is busy, the next free port is used.
 
@@ -68,7 +67,7 @@ Paste your API key when asked (the input stays hidden). The script checks Python
 
 | What | Where |
 |---|---|
-| Fields, tiers, conditions, question wording | `config/field_schema.yaml`. Most requirement changes go here and need no code change. |
+| Questions, their order, kinds, tiers, conditions and wording | `config/field_schema.yaml`. Most requirement changes go here and need no code change. |
 | Phrases that mark an answer as undecided | `undecided_phrases` and `advice_phrases` at the top of the same file |
 | Model | `gpt-4o-mini` by default. Set the `INTAKE_MODEL` environment variable to use another. |
 | API key | `api.txt` in the project folder (or one folder up), created by `start.py`. It is never shown in the UI, logs, session files or reports. Everyone uses their own key. |
@@ -81,15 +80,15 @@ For development with auto-reload, run the two servers yourself: `python -m uvico
 ```
 start.py                   One-command setup and launcher
 backend/main.py            FastAPI: sessions, replies, exports (sessions saved to sessions/*.json)
-intake/parser.py           Word form parser
-intake/rules.py            Rule engine: field status, gaps, question templates, recording replies
-intake/llm.py              The one model call: classify a reply
+intake/rules.py            Rule engine: next question, conditions, recording answers, attorney referral
+intake/llm.py              The one model call: label a typed reply
 intake/engine.py           Conversation flow
 intake/report.py           Handoff report (Markdown and Word)
 intake/export.py           Export JSON
-config/field_schema.yaml   Field definitions and phrase lists
-frontend/                  Next.js single page: import / samples / export on the left, chat on the right
-samples/                   5 synthetic sample forms (.docx)
+config/field_schema.yaml   Question list and phrase lists
+frontend/                  Next.js single page: start / export on the left, chat with answer controls on the right
+tools/chat_cli.py          The same chat from the command line, one turn per call
+samples/                   5 filled-in copies of the firm's form (.docx), kept for reference; the app no longer reads them
 tests/                     Unit tests, no API calls
 ```
 
@@ -99,12 +98,15 @@ tests/                     Unit tests, no API calls
 python -m pytest -q
 ```
 
-35 tests covering parsing, field rules, question ordering, attorney referral, offline conversations for all 5 samples, report generation, and a check that no answer on the form is left out of the report. They run without an API key.
+18 tests covering the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation, and a check that nothing the client gave is left out of the report. They run without an API key.
 
 ## Known limitations
 
-- Supports only this version of the firm's Word form, and only LLCs.
-- Required tiers, the follow-up limit and the inferred dependencies (member count, already formed) are provisional.
-- A reply that answers one part and leaves another open (such as "vesting for A and B, C still undecided") is recorded as answered. The open part is in the report text but not on the attorney list.
-- Clients cannot change a completed field in chat except through "go back" to the previous question.
-- Sensitive data such as SSNs is not blocked; only the prompt tells the model not to record it.
+- LLCs only, and the question list mirrors one version of the firm's form.
+- Required tiers, the follow-up limit and the conditions (member count, already formed) are provisional.
+- A full intake is about 50 questions asked one at a time; related short questions are not yet grouped on one screen.
+- Clients can change only their previous answer ("go back"); there is no review-and-edit screen at the end.
+- A typed reply is recorded under the question that was asked, even if it also mentions something another question covers.
+- A typed reply that answers one part and leaves another open is recorded as answered. The open part is in the report text but not on the attorney list.
+- Documents are only listed, never uploaded.
+- Sensitive data such as SSNs is not blocked; the EIN question asks for a name only.

@@ -1,7 +1,7 @@
-"""The only model call: classify the client's reply to a follow-up question.
+"""The only model call: label a reply the client typed.
 
-The model never writes text for the client and is not used when the form is read
-(that is all rules, see rules.py). The API key is read from api.txt only and is never
+The model never writes text for the client and never fills in an answer. Answers given with
+buttons, rows or checklists do not reach it at all (see rules.py). The API key is read from api.txt only and is never
 written to logs, the UI or exported files.
 """
 from __future__ import annotations
@@ -77,47 +77,35 @@ def _parse(messages: list[dict], fmt):
     return msg.parsed
 
 
-REPLY_SYSTEM = """Classify the client's reply to an intake question. Return two labels.
+REPLY_SYSTEM = """Label the client's typed reply to an intake question. Return one label.
 kind:
-- answered: the reply gives information that answers (fully or partly) an intake field.
+- answered: the reply gives information that answers the question, fully or partly.
 - undecided: the reply says the matter is not decided, unknown, or should be left to the attorney.
 - legal_question: the reply mainly asks for legal, tax or business advice (which option to choose, what is better).
-- off_topic: the reply gives no usable information for any field.
+- off_topic: the reply gives no usable information for this question, or the client did not understand it.
 - go_back: the client wants to return to / change the answer to the PREVIOUS question.
-- no_content: the client agrees or says they will answer, but gives no actual information ("yes", "decide it now", "I want to answer").
-- covered: the client says they already answered this elsewhere in the questionnaire.
-target_field: which field the reply actually answers. Usually the ASKED field. Choose another listed field ONLY if the reply
-clearly addresses that other field instead (e.g. it names the registered agent while the question was about the office address).
-Use "none" when kind is legal_question, off_topic, go_back, no_content or covered.
+- no_content: the client agrees or says they will answer, but gives no actual information ("ok", "decide it now", "I want to answer").
 A reply that both answers and asks a question counts as "answered".
 
-Examples (asked field in brackets):
-[formation state] "Let's go with Massachusetts." -> answered, formation_state
-[formation state] "Massachusetts. Is that the usual choice?" -> answered, formation_state
-[formation state] "Which state is better for raising money?" -> legal_question, none
-[registered agent] "Please have the firm arrange one." -> answered, registered_agent
-[registered agent] "Not decided yet, leave it for the attorney." -> undecided, registered_agent
-[management structure] "Manager-managed would be fine, but let the attorney decide." -> undecided, management_structure
-[management structure] "Our office is at 12 Oak St, Boston MA." -> answered, principal_office (if listed), otherwise off_topic
-[ownership] "Yes, 5% for the university, so 38/38/19/5. Is that right?" -> answered, ownership
-[any] "what do you mean?" -> off_topic, none
-[contributions] "decide it now" -> no_content, none
-[buy-sell details] "i want to answer the last question" -> go_back, none
-[loans] "I already covered that under capital calls." -> covered, none"""
+Examples (question topic in brackets):
+[formation state] "Let's go with Massachusetts." -> answered
+[formation state] "Massachusetts. Is that the usual choice?" -> answered
+[formation state] "Which state is better for raising money?" -> legal_question
+[formation state] "Massachusetts or Delaware, no preference." -> undecided
+[registered agent] "Please have the firm arrange one." -> answered
+[registered agent] "Not decided yet, leave it for the attorney." -> undecided
+[management structure] "Manager-managed would be fine, but let the attorney decide." -> undecided
+[website] "No" -> answered
+[any] "what do you mean?" -> off_topic
+[contributions] "decide it now" -> no_content
+[buy-sell details] "i want to answer the last question" -> go_back"""
+
+KINDS = Literal["answered", "undecided", "legal_question", "off_topic", "go_back", "no_content"]
 
 
-def classify_reply(question: str, reply: str, asked_id: str, candidates: dict[str, str]) -> tuple[str, str]:
-    """candidates: {field_id: label} of fields a reply may be recorded under (the asked one plus open ones).
-
-    Returns (kind, target_field).
-    """
-    ids = [asked_id] + [c for c in candidates if c != asked_id] + ["none"]
-    Reply = create_model(
-        "Reply",
-        kind=(Literal["answered", "undecided", "legal_question", "off_topic", "go_back", "no_content", "covered"], ...),
-        target_field=(Literal[tuple(ids)], ...),              # type: ignore[valid-type]
-    )
-    fields = "\n".join(f"- {fid}: {label}{'  (ASKED)' if fid == asked_id else ''}" for fid, label in candidates.items())
-    user = f"FIELDS:\n{fields}\n\nQUESTION ASKED (field {asked_id}):\n{question}\n\nCLIENT'S REPLY:\n{reply}"
+def classify_reply(question: str, reply: str, label: str) -> str:
+    """The label for one typed reply. The model sees only the question, its topic and the reply."""
+    Reply = create_model("Reply", kind=(KINDS, ...))
+    user = f"QUESTION TOPIC: {label}\n\nQUESTION ASKED:\n{question}\n\nCLIENT'S REPLY:\n{reply}"
     res = _parse([{"role": "system", "content": REPLY_SYSTEM}, {"role": "user", "content": user}], Reply)
-    return res.kind, res.target_field
+    return res.kind

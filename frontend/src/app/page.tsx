@@ -1,70 +1,48 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, Session } from "@/lib/api";
+import { Answer, api, Session } from "@/lib/api";
+import { AnswerBox } from "@/components/AnswerBox";
 import { Markdown } from "@/components/Markdown";
 
-const pretty = (name: string) => name.replace(/^Intake_Exemplar_\d_/, "").replace(/\.docx$/, "").replace(/_/g, " ");
-
 export default function Page() {
-  const [samples, setSamples] = useState<string[]>([]);
   const [s, setS] = useState<Session | null>(null);
-  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [back, setBack] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api.samples().then((x) => setSamples(x.map((y) => y.name)))
-      .catch(() => setError("Backend not running on port 8000."));
+    api.health().catch(() => setError("Backend not running on port 8000."));
     const id = new URLSearchParams(window.location.search).get("s");
     if (id) api.get(id).then(setS).catch(() => {});
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [s?.messages.length]);
 
-  async function start(run: () => Promise<Session>) {
+  async function run(call: () => Promise<Session>) {
+    if (busy) return;
     setBusy(true); setError(null);
     try {
-      const next = await run();
+      const next = await call();
       setS(next);
       window.history.replaceState(null, "", `?s=${next.id}`);
     } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); if (fileRef.current) fileRef.current.value = ""; }
-  }
-
-  async function send() {
-    const t = text.trim();
-    if (!t || !s || busy) return;
-    setBusy(true); setError(null);
-    setS({ ...s, messages: [...s.messages, { role: "user", content: t }] });
-    setText("");
-    try { setS(await api.reply(s.id, t)); }
-    catch (e) { setError((e as Error).message); setS(s); setText(t); }
     finally { setBusy(false); }
   }
+  const say = (text: string) => s && run(() => api.say(s.id, text));
+  const answer = (a: Answer) => s && run(() => api.answer(s.id, a));
 
   const btn = "w-full rounded border border-rule bg-sheet px-3 py-1.5 text-left text-[14px] hover:bg-paper disabled:opacity-40";
+  const p = s?.progress;
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="border-b border-rule bg-sheet px-5 py-3 font-serif text-[17px]">LLC intake follow-up</header>
+      <header className="border-b border-rule bg-sheet px-5 py-3 font-serif text-[17px]">LLC intake assistant</header>
       <div className="flex min-h-0 flex-1">
         <aside className="w-64 shrink-0 space-y-6 overflow-y-auto border-r border-rule bg-sheet p-4 text-[14px]">
           <section>
-            <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Import</h2>
-            <button type="button" className={btn} disabled={busy} onClick={() => fileRef.current?.click()}>Upload .docx</button>
-            <input ref={fileRef} type="file" accept=".docx" className="hidden"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) start(() => api.createFromUpload(f)); }} />
-          </section>
-          <section>
-            <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Samples</h2>
-            <div className="space-y-1.5">
-              {samples.map((n) => (
-                <button key={n} type="button" className={btn} disabled={busy} onClick={() => start(() => api.createFromSample(n))}>
-                  {pretty(n)}
-                </button>
-              ))}
-            </div>
+            <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Intake</h2>
+            <button type="button" className={btn} disabled={busy} onClick={() => run(api.create)}>Start a new intake</button>
+            {p && <p className="mt-2 text-[13px] text-ink-3">{p.done} of {p.total} questions done{p.attorney ? ` · ${p.attorney} for the attorney` : ""}</p>}
           </section>
           <section>
             <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Export</h2>
@@ -85,6 +63,7 @@ export default function Page() {
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex-1 overflow-y-auto px-6 py-5">
             <div className="mx-auto max-w-3xl space-y-4">
+              {!s && <p className="text-[15px] text-ink-3">Choose “Start a new intake” to begin.</p>}
               {s?.messages.map((m, i) => (
                 <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                   <div className={`max-w-[85%] rounded-lg px-4 py-2.5 text-[15px] ${m.role === "user" ? "bg-seal text-white" : "border border-rule bg-sheet"}`}>
@@ -98,16 +77,21 @@ export default function Page() {
               <div ref={bottom} />
             </div>
           </div>
-          <form onSubmit={(e) => { e.preventDefault(); send(); }} className="border-t border-rule bg-sheet px-6 py-3">
-            <div className="mx-auto flex max-w-3xl items-end gap-2">
-              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} disabled={!s}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-                placeholder={!s ? "Upload a form or pick a sample" : s.done ? "Intake complete — type \"go back\" to change the last answer" : "Type your answer…"}
-                className="flex-1 resize-none rounded border border-rule bg-paper px-3 py-2 text-[15px] outline-none focus:border-seal disabled:opacity-50" />
-              <button type="submit" disabled={busy || !s || !text.trim()}
-                className="rounded bg-ink px-4 py-2 text-[14px] font-medium text-white disabled:opacity-40">Send</button>
+          {s && (
+            <div className="border-t border-rule bg-sheet px-6 py-3">
+              <div className="mx-auto max-w-3xl">
+                {s.current ? (
+                  <AnswerBox key={`${s.current.id}:${s.messages.length}`} q={s.current} busy={busy} onSay={say} onAnswer={answer} />
+                ) : (
+                  <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (back.trim()) { say(back.trim()); setBack(""); } }}>
+                    <input value={back} onChange={(e) => setBack(e.target.value)} placeholder={'Intake complete — type "go back" to change the last answer'}
+                      className="flex-1 rounded border border-rule bg-paper px-3 py-2 text-[15px] outline-none focus:border-seal" />
+                    <button type="submit" disabled={busy || !back.trim()} className="rounded bg-ink px-4 py-2 text-[14px] font-medium text-white disabled:opacity-40">Send</button>
+                  </form>
+                )}
+              </div>
             </div>
-          </form>
+          )}
         </main>
       </div>
     </div>

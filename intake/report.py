@@ -13,8 +13,8 @@ STATUS_TEXT = {
     "filled": "Complete", "vague": "Needs clarification", "undecided": "Undecided",
     "missing": "Missing", "na": "Not applicable", "attorney": "For attorney review", "skipped": "No answer given",
 }
-DISCLAIMER = ("Demo output — not legal advice. All values were provided by the client through a synthetic-data demo "
-              "and have NOT been verified by an attorney. Field rules (required tiers, follow-up limits, "
+DISCLAIMER = ("Demo output — not legal advice. All answers were given by the client in a synthetic-data demo "
+              "and have NOT been verified by an attorney. Question rules (required tiers, follow-up limits, "
               "conditional logic) are provisional and pending attorney confirmation.")
 
 
@@ -28,64 +28,38 @@ def _val(v) -> str:
     return str(v)
 
 
-def _one_line(s: str, n: int = 160) -> str:
-    s = " ".join(str(s or "").split())
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
 def _source_text(src: str | None) -> str:
     if not src:
         return ""
-    if src.startswith("form:"):
-        return f"Questionnaire {src[5:]}"
     if src.startswith("chat:turn"):
-        return f"Chat, turn {src[9:]}"
-    if src == "llm-review":
-        return "Questionnaire (assessed by model)"
-    if src == "rule-heuristic":
-        return "Inferred by rules"
+        return f"Typed, turn {src[9:]}"
+    if src.startswith("button:turn"):
+        return f"Selected, turn {src[11:]}"
+    if src == "rule":
+        return "Worked out by rules"
     return src
 
 
-def _flat(s) -> str:
-    return " ".join(str(s or "").split())
+def _answer(f: dict) -> str:
+    """The answer with its detail box."""
+    return " — ".join(x for x in (f.get("value_text") or "", f.get("detail") or "") if x)
 
 
-def _form_answer(q: dict) -> str:
-    """A question's full answer on the form: ticked options plus any written text."""
-    checked = ", ".join(q.get("checked") or [])
-    return " — ".join(x for x in (checked, (q.get("answer") or "").strip()) if x)
-
-
-def _details(f: dict, answers: dict) -> str:
-    """The row's evidence, plus any form answer not already visible in the row. Never truncated."""
-    value = _flat(_val(f["value"]))
-    evidence = (f.get("evidence") or "").strip()
-    parts = [evidence] if evidence and _flat(evidence) not in value else []
-    shown = value + " " + " ".join(_flat(p) for p in parts)
-    for qid in f.get("form_sources") or []:
-        text = _form_answer(answers.get(qid) or {})
-        if text and _flat(text) not in shown:
-            parts.append(f"Form {qid}: {text}")
+def _details(f: dict) -> str:
+    """The client's note and anything the rules added. Never truncated."""
+    parts = [f"Client note: {f['client_note']}"] if f.get("client_note") else []
+    note = f.get("note")
+    if note and note not in ("left_for_attorney", "chose_undecided_option"):
+        parts.append("Could not be matched to an option" if note == "unmatched_option" else note[:1].upper() + note[1:])
+    if f["status"] in ("undecided", "attorney") and f.get("evidence") and f["evidence"] != f.get("value_text"):
+        parts.append(f"Client said: {f['evidence']}")
     return "\n".join(parts)
-
-
-def _na_note(f: dict, by_id: dict) -> str:
-    cond = f.get("applies_if")
-    parent = by_id.get(cond["field"]) if cond else None
-    if parent:
-        return f"Filled on the form although “{parent['label']}” is “{_val(parent['value'])}”. Not followed up in chat."
-    return "Filled on the form although this section was skipped by rules. Not followed up in chat."
 
 
 def build_report(export: dict) -> dict:
     by_id = {f["id"]: f for f in export["fields"]}
-    answers = export.get("questionnaire_answers") or {}
     fields = [f for f in export["fields"] if f["tier"] != "derived"
               and (f["tier"] != "record" or f["value"] not in (None, "", []))]
-
-    def has_content(f):
-        return f["value"] not in (None, "", []) or any(_form_answer(answers.get(q) or {}) for q in f.get("form_sources") or [])
 
     def v(fid):
         return _val(by_id.get(fid, {}).get("value"))
@@ -103,11 +77,11 @@ def build_report(export: dict) -> dict:
     for f in fields:
         for h in f.get("history", []):
             if h.get("value") not in (None, "", []) and h.get("value") != f["value"] and f["value"] not in (None, "", []):
-                changes.append({"label": f["label"], "old": _val(h["value"]), "new": _val(f["value"]),
+                changes.append({"label": f["label"], "old": _val(h["value"]), "new": _answer(f),
                                 "old_source": _source_text(h.get("source")), "new_source": _source_text(f["source"])})
 
     open_items = [f for f in fields if f["status"] in ("missing", "vague", "undecided", "skipped")]
-    na = [f for f in fields if f["status"] == "na" and not has_content(f)]
+    na = [f for f in fields if f["status"] == "na"]
     turns = sum(1 for m in export["transcript"] if m["role"] == "user")
 
     return {
@@ -120,24 +94,22 @@ def build_report(export: dict) -> dict:
             ("Management structure", v("management_structure")),
             ("Number of members", v("member_count")),
             ("Already formed", v("already_formed")),
+            ("Formation date / target", v("formation_date") or v("target_formation_date")),
             ("Primary contact", " · ".join(x for x in (v("primary_contact"), v("contact_email"), v("contact_phone")) if x)),
-            ("Questionnaire file", export.get("form_name", "")),
-            ("Intake complete", "Yes" if export.get("complete") else "No — follow-up was not finished"),
+            ("Intake complete", "Yes" if export.get("complete") else "No — the chat was not finished"),
             ("Client replies in chat", str(turns)),
         ],
-        "attorney_fields": [{"label": f["label"], "section": f["section"], "value": _val(f["value"]),
+        "attorney_fields": [{"label": f["label"], "section": f["section"], "value": _answer(f) or f.get("evidence") or "",
                              "reason": attorney_reasons.get(f["label"], "")} for f in attorney_fields],
         "client_questions": client_questions,
         "sections": [{"title": title, "rows": [{
             "label": f["label"], "tier": f["tier"],
-            "status": "On form, not followed up" if f["status"] == "na" else STATUS_TEXT[f["status"]],
-            "value": _val(f["value"]),
-            "source": _source_text(f["source"]), "evidence": _details(f, answers),
-            "note": _na_note(f, by_id) if f["status"] == "na" else _one_line(f.get("note") or "", 120),
-        } for f in rows if f["status"] != "na" or has_content(f)]} for title, rows in sections.items()],
+            "status": STATUS_TEXT[f["status"]], "value": _answer(f),
+            "source": _source_text(f["source"]), "evidence": _details(f), "note": "",
+        } for f in rows if f["status"] != "na"]} for title, rows in sections.items()],
         "changes": changes,
         "open_items": [{"label": f["label"], "section": f["section"], "status": STATUS_TEXT[f["status"]],
-                        "value": _val(f["value"])} for f in open_items],
+                        "value": _answer(f) or f.get("evidence") or ""} for f in open_items],
         "not_applicable": [{"label": f["label"], "section": f["section"]} for f in na],
         "transcript": export["transcript"],
     }
@@ -167,13 +139,13 @@ def render_markdown(r: dict) -> str:
     for s in r["sections"]:
         if not s["rows"]:
             continue
-        L += [f"### {s['title']}", "", _md_table(["Field", "Status", "Value", "Source", "Evidence / note"],
+        L += [f"### {s['title']}", "", _md_table(["Question", "Status", "Answer", "How it was given", "Client note / remarks"],
              [[x["label"], x["status"], x["value"], x["source"], x["evidence"] or x["note"]] for x in s["rows"]]), ""]
     L += ["## 4. Changes made during the chat", ""]
     L += [_md_table(["Field", "Previous value", "New value", "Previous source", "New source"],
                     [[c["label"], c["old"], c["new"], c["old_source"], c["new_source"]] for c in r["changes"]]), ""] \
-        if r["changes"] else ["No questionnaire answers were changed in the chat.", ""]
-    L += ["## 5. Open items (not yet answered)", ""]
+        if r["changes"] else ["No answers were changed in the chat.", ""]
+    L += ["## 5. Open items (no definite answer)", ""]
     L += [_md_table(["Field", "Section", "Status", "Current value"],
                     [[o["label"], o["section"], o["status"], o["value"]] for o in r["open_items"]]), ""] \
         if r["open_items"] else ["None.", ""]
@@ -224,15 +196,15 @@ def render_docx(r: dict) -> bytes:
         if not s["rows"]:
             continue
         doc.add_heading(s["title"], 2)
-        table(["Field", "Status", "Value", "Source", "Evidence / note"],
+        table(["Question", "Status", "Answer", "How it was given", "Client note / remarks"],
               [[x["label"], x["status"], x["value"], x["source"], x["evidence"] or x["note"]] for x in s["rows"]])
     doc.add_heading("4. Changes made during the chat", 1)
     if r["changes"]:
         table(["Field", "Previous value", "New value", "Previous source", "New source"],
               [[c["label"], c["old"], c["new"], c["old_source"], c["new_source"]] for c in r["changes"]])
     else:
-        doc.add_paragraph("No questionnaire answers were changed in the chat.")
-    doc.add_heading("5. Open items (not yet answered)", 1)
+        doc.add_paragraph("No answers were changed in the chat.")
+    doc.add_heading("5. Open items (no definite answer)", 1)
     if r["open_items"]:
         table(["Field", "Section", "Status", "Current value"],
               [[o["label"], o["section"], o["status"], o["value"]] for o in r["open_items"]])
