@@ -1,6 +1,6 @@
 # LLC intake assistant
 
-The assistant takes a new client through the firm's LLC intake in a chat, then prepares two things for the attorney:
+The assistant takes a new client through the firm's LLC intake and hands the result to the attorney. It does three things:
 
 1. **Chat.** It asks the questions on the firm's *General Corporate Client Intake Form*, plus the questions the attorneys added, one at a time. Choice questions are answered with buttons, lists of people row by row, and the rest by typing.
 2. **Handoff report.** Every answer, what is still undecided, and the questions the client asked.
@@ -8,7 +8,7 @@ The assistant takes a new client through the firm's LLC intake in a chat, then p
 
 > Demo only, not legal advice. Use synthetic or anonymized data only. Question rules are provisional until the attorney team confirms them.
 
-This README is the technical documentation for whoever takes the code over. Two sections are still to be written and are marked **TO WRITE**.
+This README is the technical documentation for whoever takes the code over. The last section is still to be written and is marked **TO WRITE**.
 
 ## Running it
 
@@ -63,6 +63,8 @@ Everything is done by fixed rules except one step:
 | Build the report | Rules | Every answer, detail and note the client gave appears in the report. |
 | Fill the document templates | Rules | A blank is filled only from a definite answer. See *Draft documents*. |
 
+The model call is in `intake/llm.py`: the instruction text and its examples (`REPLY_SYSTEM`), the list of labels, and the settings (temperature 0, structured output so the reply can only be one of the labels, one retry). If there is no key or the call fails, the reply is labelled by the fixed rules instead and the page shows a warning; the chat never stops because of the model.
+
 ## The question list
 
 All questions are in `config/field_schema.yaml`, in the order they are asked. Each has a tier, which decides how persistent the assistant is, and a kind, which decides how the client answers.
@@ -81,7 +83,42 @@ All questions are in `config/field_schema.yaml`, in the order they are asked. Ea
 | `rows` | A table with one row per person or item | Initial members |
 | `checklist` | Tick boxes, each with an optional note | Background documents |
 
+The settings a question can have:
+
+| Setting | Meaning |
+|---|---|
+| `id` | Internal name. Other questions, the document map and the tests refer to it, so do not rename it casually. |
+| `label` | Short name shown in the report and sent to the model as the topic. |
+| `question` | The exact text shown to the client. |
+| `section` | Which section of the list it belongs to. A section can have a condition of its own, which then applies to all its questions. |
+| `tier`, `kind` | As in the two tables above. |
+| `options` | The buttons of a `choice` question. |
+| `detail_if`, `detail_label` | The options that open an extra text box, and the label of that box. |
+| `columns` | The columns of a `rows` question; `required: true` on a column means the row is asked again if that box is empty. |
+| `items` | The tick boxes of a `checklist` question. |
+| `applies_if` | Ask only if an earlier answer matches: `{field, in: [...]}` for one of several answers, `{field, gte: n}` for a number at least `n`. |
+| `prefill_from` | Earlier questions whose answer is offered as a "Same as above" starting point. |
+| `pick_from` | Earlier `rows` questions whose names are offered as buttons. |
+| `placeholder` | Grey hint text in the text box. |
+| `source` | The number of the matching question on the firm's form, shown in the report. |
+| `origin` | `attorney` for a question added at the attorneys' request; left out for a question from the form. |
+
+`max_attempts` at the top of the file is how many times a required question is asked before it goes to the attorney.
+
 Every question has a "Not sure yet" button; required and conditional questions also have "Leave it for the attorney". Questions marked `origin: attorney` were added at the attorneys' request; the rest cover every question on the firm's form.
+
+## Handoff report
+
+Built by `intake/report.py` from the saved chat, as Word or Markdown. Its parts, in order:
+
+1. **Summary** — the key facts at a glance.
+2. **Items for attorney review** — questions the client asked, items left for the attorney, and things the rules flagged (for example ownership that does not add up to 100%).
+3. **Facts collected** — every question by section: status, answer, how it was given (button or typed), and the client's note.
+4. **Changes made during the chat** — answers the client went back and changed.
+5. **Open items** — questions with no definite answer.
+6. **Not applicable** — questions skipped because their condition was not met.
+7. **Draft documents** — every blank of every template: the value, where it came from, and a note for the attorney.
+8. **Appendix** — the full chat transcript.
 
 ## Draft documents
 
@@ -90,6 +127,40 @@ After (or during) the chat, the assistant fills the blanks of the firm's Word te
 - A blank is filled only when the intake has a definite answer. Otherwise it stays in the draft exactly as it was (for example `[DATE]`).
 - The handoff report has a section listing every blank: the value, the question it came from, and a note for the attorney (why it was left blank, or what to check).
 - The templates in `templates/` are used unchanged; the assistant fills a copy.
+
+## Backend API
+
+The page talks to the backend through these calls (`backend/main.py`). They are also what another front end or system would use.
+
+| Call | What it does |
+|---|---|
+| `GET /api/health` | Whether an API key was found, and which model is set. |
+| `POST /api/sessions` | Start a chat. Returns the chat's id and the first question. |
+| `GET /api/sessions/{id}` | The chat so far: messages, the open question and how to draw it, progress, attorney items. |
+| `POST /api/sessions/{id}/reply` | Send one reply: `text` for a typed reply, or `answer` for buttons, rows or a checklist. `use_llm: false` labels typed replies by rules only. |
+| `GET /api/sessions/{id}/report.md`, `report.docx` | The handoff report. |
+| `GET /api/sessions/{id}/export.json` | Everything in one JSON file (see below). |
+| `GET /api/sessions/{id}/documents` | For each template, what goes into each blank and why the rest stay empty. |
+| `GET /api/sessions/{id}/documents/{form}.docx` | One filled draft; `{form}` is the form's `id` in `config/form_map.yaml`. |
+
+The shapes of `answer` are listed at the top of `tools/chat_cli.py` and in `record_answer` in `intake/rules.py`. With the backend running, `http://localhost:8000/docs` shows every call and lets you try it.
+
+## Saved data and export
+
+Each chat is one file, `sessions/<id>.json`, rewritten after every reply; its structure is defined in `intake/state.py`. For each question it keeps the answer (`value`, plus `detail` and `client_note` where given), a `status`, where the answer came from (`source`: typed, button or worked out by a rule), the client's own words for a typed answer (`evidence`), how many times it was asked, and earlier answers that were changed (`history`). Beside the questions it keeps the messages and the list of attorney items.
+
+`export.json` is the file meant for other systems. It is built from the session file on request and contains:
+
+| Key | Content |
+|---|---|
+| `complete` | Whether the chat reached the end. |
+| `fields` | One entry per question: its settings from the question list, whether it applied, the saved answer, and `value_text`, the answer as one readable string. |
+| `open_items` | Ids of the questions still without a definite answer. |
+| `attorney_items` | The list for the attorney, as text. |
+| `documents` | The same content as the `documents` call above. |
+| `transcript` | Every message of the chat. |
+
+The reports are built from this same structure, so anything in a report is also in the export.
 
 ## Changing it
 
@@ -106,20 +177,6 @@ Most changes need no code:
 | Backend URL for the frontend | `NEXT_PUBLIC_API_URL`, set by `start.py`; defaults to `http://localhost:8000` |
 
 Code is needed only for a new kind of answer control (`frontend/src/components/AnswerBox.tsx`, `intake/rules.py`) or a new rule for working out a document value (`intake/forms.py`).
-
-### Step by step — TO WRITE
-
-Owner: _________
-
-Short, numbered steps for each task below, written by someone who has just done the task by following their own steps.
-
-- [ ] Change the wording of a question
-- [ ] Add a question (which keys are required, why its position in the file matters, how to make it depend on an earlier answer)
-- [ ] Add or change the options of a button question, and make an option open a detail box
-- [ ] Add a phrase that should count as "not decided yet" or as "asking for advice"
-- [ ] Add a blank to an existing document
-- [ ] Add a new document template
-- [ ] Check the change: run the tests, then try it in the page or with `python tools/chat_cli.py`
 
 ## Project layout
 
@@ -148,81 +205,42 @@ tests/                     Unit tests, no API calls
 python -m pytest -q
 ```
 
-The tests cover the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation and filling template blanks. Two of them guard the main promises: nothing the client gave is left out of the report, and every blank in the firm's templates is listed in the document map. They run without an API key.
+The tests cover the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation and filling template blanks. Some of them guard the main promises: nothing the client gave is left out of the report, and every blank in the firm's templates is listed in the document map. They run without an API key.
+
+To try a chat without the page, one turn per command:
+
+```bash
+python tools/chat_cli.py start demo.json
+python tools/chat_cli.py say demo.json "Tidewater Kelp LLC"
+python tools/chat_cli.py answer demo.json '{"option": "Yes"}'
+python tools/chat_cli.py report demo.json report.md
+```
+
+`show` prints the open question again. Add `--llm` to label typed replies with the model; without it, rules only. The top of the file lists every answer shape.
 
 ## Data and security
 
-This is a prototype that runs on one computer. It has not been reviewed for use with real client data, and the points below are the reasons.
+This is a prototype that runs on one computer, with no sign-in. It has not been reviewed for use with real client data; use synthetic or anonymized data only.
 
-### What is stored, and where
+| Data | Where |
+|---|---|
+| Each chat (questions, answers, notes, attorney items) | `sessions/<id>.json` on the computer running the backend, as plain text. Excluded from git; kept until deleted by hand. |
+| Reports and draft documents | Not stored; built from the chat file each time they are downloaded. |
+| The OpenAI API key | `api.txt`, plain text, excluded from git. |
 
-| Data | Where | Form |
-|---|---|---|
-| Each chat: every question, every answer, notes, the items flagged for the attorney | `sessions/<id>.json` on the computer running the backend | Plain JSON text, not encrypted |
-| Reports and draft documents | Not stored. Built from the session file each time they are downloaded | |
-| The firm's document templates | `templates/` in the repository | Word files, unchanged |
-| The question list and the document map | `config/` in the repository | YAML text |
-| The OpenAI API key | `api.txt` in the project folder (or one folder above) | Plain text; excluded from git by `.gitignore` |
+One thing leaves the computer: when a client types a reply, the question, its short label and that one reply are sent to OpenAI, which returns a single label. Earlier answers and the rest of the chat are not sent. Answers given with buttons, tables or the checklist are not sent anywhere, and reports and drafts are built locally.
 
-`sessions/` is also excluded from git. Nothing deletes session files; they stay until someone removes them by hand.
-
-### What leaves the computer
-
-One thing only: when a client **types** a reply, the backend sends OpenAI (model `gpt-4o-mini` by default, set with `INTAKE_MODEL`) these three items:
-
-1. the question that was asked,
-2. the short label of that question (for example "State of formation"),
-3. the client's typed reply, in full.
-
-The model returns one word (answered, undecided, legal question, off topic, no content). It is not sent earlier answers, the client's name, or the rest of the chat. Whatever the client types in that one reply is sent as it is, including anything sensitive they choose to type.
-
-Answers given with buttons, row-by-row tables or the checklist are not sent anywhere. Building the report and filling the document templates happens on the computer with no model call.
-
-If there is no key, or the call fails, the reply is labelled by fixed rules instead and the page shows a warning. The chat keeps working.
-
-### Who can reach it
-
-- There is **no sign-in and no access control**. Anyone who can open the page can start a chat.
-- A chat is identified by a random 12-character id in the page address (`?s=...`). Anyone who has that address and can reach the backend can read the whole chat and download its report and draft documents.
-- As started by `python start.py`, the backend listens on `localhost:8000` only and the page calls it at that address, so in practice it is usable only from the computer it runs on.
-- The backend accepts requests from any web origin (CORS is open). This is harmless while it listens on localhost only and must be restricted before it is put on a network.
-- There is no HTTPS. Traffic between the page and the backend is unencrypted, which again only matters once it leaves one computer.
-
-### Sensitive information
-
-- The assistant never asks for a Social Security number. The EIN question asks for a name only.
-- Nothing stops a client from typing an SSN, a bank detail or anything else into a text box. It would be stored in the session file and, if typed as a reply, sent to OpenAI.
-- The repository contains five filled-in sample intake forms in `samples/` and the firm's two templates in `templates/`. The samples are fictional. The repository is private; keep it private while it holds the firm's templates.
-
-### Before any use with real clients
-
-In rough order of importance:
-
-1. Put it behind sign-in, and tie each chat to the client and matter it belongs to.
-2. Decide where session data lives, encrypt it, and set a retention and deletion rule.
-3. Agree with the firm whether client text may be sent to an outside model provider at all, under what terms, and whether a model hosted under the firm's own agreement is required.
-4. Detect and block SSNs and similar identifiers in typed text before it is stored or sent.
-5. Restrict CORS to the real page address and serve everything over HTTPS.
-6. Keep a record of who viewed or downloaded a report.
+The templates in `templates/` belong to the firm. Keep the repository private while it holds them.
 
 ## Limitations and next steps — TO WRITE
-
-Owner: _________
 
 Known so far:
 
 - LLCs only, and the question list mirrors one version of the firm's form.
 - Tiers, the two-ask limit and the conditions (member count, already formed) are provisional until the attorneys confirm them.
-- A full intake is 55 to 60 questions, asked one at a time.
+- A full intake is long, and every question is asked one at a time.
 - Clients can change only their previous answer ("go back"); there is no review screen at the end.
 - Typed answers are stored and inserted into drafts word for word. A typed reply that settles one part and leaves another open is recorded as answered.
 - Both templates fit one company shape only (the LLC Agreement a single member who is also the manager, in Delaware; the Initial Consent two managers and two members, in Massachusetts). Other shapes are filled as far as the document map goes and flagged for the attorney.
 - Documents the client has are only listed, never uploaded.
-
-This section should be rewritten for a reader in plain language, in priority order. [docs/testing-notes.md](docs/testing-notes.md) has the detail: how it was tested, what simulated clients ran into, what an attorney would notice, a trial of letting the model tidy typed answers, and the open questions for the firm. Suggested outline:
-
-- [ ] What was tested, and how far the results can be trusted
-- [ ] Limitations a client would notice
-- [ ] Limitations an attorney would notice in the report and the draft documents
-- [ ] Recommended next steps, in order
-- [ ] Questions that only the firm can answer
+- No sign-in, no encryption, runs on one computer: not ready for real client data.
