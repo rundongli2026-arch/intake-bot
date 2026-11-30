@@ -236,6 +236,7 @@ def test_questions_inside_an_answer(schema):
     assert _client_questions("Tobias wrote it at his old job, would they own that then?")
     assert not _client_questions("can you just leave that for the attorney?")
     assert not _client_questions("an LLC I think?")
+    assert _client_questions("Do we need FCC approval before the pilot units, or only before selling in volume?")
 
 
 def test_go_back_change_is_kept_and_stale_flag_is_dropped(schema):
@@ -269,3 +270,28 @@ def test_same_as_above_inside_a_sentence_still_needs_the_model_but_plain_form_is
     engine.handle(st, schema, "same as above", use_llm=False)
     fs = st.fields["decision_makers"]
     assert fs.status == "filled" and "name-member_managers-1" in fs.value
+
+
+def test_typed_text_is_kept_when_the_client_then_picks_a_button(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "regulatory_issues")
+    engine.handle(st, schema, "kind of, Dennis has some tax preparer number", use_llm=False)
+    engine.handle(st, schema, answer={"option": "Yes", "detail": "PTIN"})
+    assert st.fields["regulatory_issues"].client_note.startswith("kind of, Dennis")
+
+
+def test_referring_back_uses_the_offered_answer_and_keeps_the_sentence(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "company_address")
+    engine.handle(st, schema, "12 Larkspur Avenue, Springfield IL", use_llm=False)
+    _go_to(st, schema, "principal_office")
+    engine.handle(st, schema, "yeah its the same as above, we keep the files there", use_llm=False)
+    v = st.fields["principal_office"].value
+    assert v.startswith("12 Larkspur Avenue") and "we keep the files there" in v
+
+
+def test_mixed_units_and_percentages_are_flagged(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "members")
+    engine.handle(st, schema, answer={"rows": [{"name": "A", "ownership": "45%"}, {"name": "B", "ownership": "150,000 units"}]})
+    assert any("some shares are given as percentages" in x for x in st.attorney_items)

@@ -43,7 +43,11 @@ def _source_text(src: str | None) -> str:
 
 def _answer(f: dict) -> str:
     """The answer with its detail box."""
-    return " — ".join(x for x in (f.get("value_text") or "", f.get("detail") or "") if x)
+    text = " — ".join(x for x in (f.get("value_text") or "", f.get("detail") or "") if x)
+    if not text and f["status"] in ("undecided", "attorney") and (f.get("source") or "").startswith("button"):
+        return "(client chose “Leave it for the attorney”)" if f.get("note") == "left_for_attorney" or f["status"] == "attorney" \
+            else "(client chose “Not sure yet”)"
+    return text
 
 
 def _details(f: dict) -> str:
@@ -87,7 +91,6 @@ def build_report(export: dict) -> dict:
 
     open_items = [f for f in fields if f["status"] in ("missing", "vague", "undecided", "skipped")]
     na = [f for f in fields if f["status"] == "na"]
-    turns = sum(1 for m in export["transcript"] if m["role"] == "user")
 
     return {
         "title": f"Intake handoff report — {v('company_name') or 'Unnamed LLC'}",
@@ -102,7 +105,6 @@ def build_report(export: dict) -> dict:
             ("Formation date / target", v("formation_date") or v("target_formation_date")),
             ("Primary contact", " · ".join(x for x in (v("primary_contact"), v("contact_email"), v("contact_phone")) if x)),
             ("Intake complete", "Yes" if export.get("complete") else "No — the chat was not finished"),
-            ("Client replies in chat", str(turns)),
         ],
         "attorney_fields": [{"label": f["label"], "section": f["section"], "value": _answer(f) or f.get("evidence") or "",
                              "reason": attorney_reasons.get(f["label"], "")} for f in attorney_fields],

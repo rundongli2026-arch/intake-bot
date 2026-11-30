@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from . import llm
-from .rules import (classify_reply_meta, classify_reply_rules, next_targets, question_for, record_answer,
-                    record_reply, refresh, value_text)
+from .rules import (REFERS_BACK, classify_reply_meta, classify_reply_rules, next_targets, question_for, record_answer,
+                    record_reply, refresh, suggestion_for, value_text)
 from .schema import Schema
 from .state import FieldState, IntakeState, Message
 
@@ -126,6 +126,8 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
             f = schema.by_id[asked_id]
             try:
                 kind = llm.classify_reply(f.question, user_text, f.label)
+                if kind == "go_back":                 # going back is decided by the rules above only
+                    kind = "off_topic"
             except llm.LLMError as e:
                 warnings.append(f"Model unavailable this turn: {e} Your reply was labelled by rules.")
 
@@ -137,11 +139,14 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
         return warnings
     f = schema.by_id[asked_id]
     if kind in ("no_content", "off_topic"):           # nothing to record: the first re-ask is free, then it counts
-        if not st.fields[asked_id].reasked:
+        if REFERS_BACK.search(user_text) and suggestion_for(f, st, schema):
+            kind = "answered"                         # "I already told you" where an earlier answer is on offer
+        elif not st.fields[asked_id].reasked:
             notice = NO_CONTENT_NOTICE if kind == "no_content" else OFF_TOPIC_NOTICE
             st.messages.append(Message(role="assistant", content=f"{notice} {_plain_reask(st, schema, asked_id)}"))
             return warnings
-        kind = "skip"
+        else:
+            kind = "skip"
     if kind == "legal_question" and asked_id == "open_items":
         kind = "answered"                             # this question exists to collect questions for the attorney
 

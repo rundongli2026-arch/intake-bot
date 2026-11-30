@@ -69,6 +69,8 @@ def derive(st: IntakeState, schema: Schema) -> None:
             total = sum(float(m.group(1)) for m in pcts)
             if abs(total - 100) > 0.01:
                 note = f"percentages add up to {total:g}%, not 100%"
+        elif any(pcts):
+            note = "some shares are given as percentages and some are not"
     elif isinstance(members.value, str) and members.value.strip():      # typed instead of filled in row by row
         lines = [x for x in members.value.splitlines() if x.strip()]
         count = len(re.findall(r"\d\s*%", members.value)) or len(lines)
@@ -175,7 +177,7 @@ def question_for(f: FieldDef, fs: FieldState) -> str:
     q = f.question
     if fs.status == "undecided":
         kept = "That's fine — I've kept what you said." if fs.evidence else "That's fine."
-        return f'{kept} If you can settle it now: {q} Otherwise just say "leave it for the attorney".'
+        return f"{kept} If you can settle it now: {q} Otherwise you can leave it for the attorney."
     if fs.status == "vague":
         if fs.note == "unmatched_option":
             return (f"Please choose one of the options: {' / '.join(f.options)}. "
@@ -227,6 +229,8 @@ NO_CONTENT = re.compile(r"^\W*(ok|okay|sure|fine|alright|decide( it)? now|i('ll|
 LEAVE = re.compile(r"leave (it|this|that) (open|pending|to|for|with)|(attorney|lawyer|firm) (can |should |to )?(decide|choose|advise)|"
                    r"up to (the|you|your)", re.I)
 SAME = re.compile(r"^\W*(the )?same( as (above|before|that|the (company|other) (address|name|one)))?\W*$", re.I)
+REFERS_BACK = re.compile(r"\bsame as (above|before|earlier)\b|\balready (told|gave|said|answered|listed|covered|mentioned)\b|"
+                         r"\b(like|as) i said\b", re.I)
 # Reply to the closing questions that adds nothing ("No, thanks"); anything else is a request to the attorney.
 NOTHING_TO_ADD = re.compile(r"^\W*(no|nope|none|nothing|n/?a|not really|that's (it|all)|all good)\b"
                             r"(?!.*\b(but|except|however|whether|how|what|should)\b).{0,40}$", re.I)
@@ -272,7 +276,7 @@ def classify_reply_rules(text: str, schema: Schema) -> str:
 # ---------------- recording an answer ----------------
 
 QUESTION = re.compile(r"(^|[,;:—–-]\s*|\b(and|but|so|or|also|then)\s+)(can|could|should|shall|do|does|did|is|are|was|will|would|"
-                      r"may|must|what|which|how|when|where|who|why)\b[^,;]*\?$", re.I)
+                      r"may|must|what|which|how|when|where|who|why)\b[^?]*\?$", re.I)
 
 
 def _client_questions(text: str) -> list[str]:
@@ -343,7 +347,7 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
         return
     src = f"chat:turn{st.turn}"
     if kind == "skip":
-        fs.source, fs.evidence = src, text
+        fs.source, fs.evidence = src, None
         fs.status, fs.note = ("skipped", None) if f.tier == "once" else ("undecided", None)
         return
     if field_id == "open_items":
@@ -351,8 +355,11 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
             _flag(st, f"Client asks for advice: {text}")
     else:
         _flag_from_text(st, schema, f, text)
-    if SAME.search(text) and suggestion_for(f, st, schema):
-        text, kind = suggestion_for(f, st, schema), "answered"
+    offered = suggestion_for(f, st, schema)
+    if offered and SAME.search(text):
+        text, kind = offered, "answered"
+    elif offered and REFERS_BACK.search(text):          # "same as above, plus ..." / "I already told you that"
+        text, kind = f"{offered}\n(Client: {text})", "answered"
     _keep_history(f, fs)
     earlier = fs.value if fs.status == "undecided" and isinstance(fs.value, str) else ""
     fs.evidence, fs.source = text, src
@@ -386,7 +393,9 @@ def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) 
     note = str(answer.get("note") or "").strip()
     src = f"button:turn{st.turn}"
     _keep_history(f, fs)
-    fs.evidence, fs.source, fs.client_note = None, src, note or None
+    typed = fs.client_note if fs.note == "unmatched_option" else None      # what the client typed before choosing
+    fs.evidence, fs.source = None, src
+    fs.client_note = " | ".join(x for x in (typed, note) if x) or None
     if answer.get("attorney") or answer.get("undecided"):
         leave = bool(answer.get("attorney")) and f.tier != "once"
         fs.status, fs.note = "undecided", "left_for_attorney" if leave else None
