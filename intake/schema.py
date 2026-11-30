@@ -91,7 +91,7 @@ def load_schema(path: str | Path = DEFAULT_SCHEMA) -> Schema:
         if any(o not in f.options for o in f.detail_if):
             raise ValueError(f"{f.id}: detail_if must list options of this question")
         for ref in ([f.applies_if["field"]] if f.applies_if else []) + f.prefill_from + f.pick_from:
-            if ref not in ids or ids.index(ref) >= ids.index(f.id) and ref != "member_count":
+            if ref not in ids or ids.index(ref) >= ids.index(f.id):
                 raise ValueError(f"{f.id}: refers to {ref}, which must be an earlier field")
     return Schema(fields=fields, sections=raw["sections"], max_attempts=raw.get("max_attempts", 2),
                   undecided_phrases=[str(x) for x in raw.get("undecided_phrases", [])],

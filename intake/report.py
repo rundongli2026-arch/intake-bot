@@ -124,7 +124,7 @@ def build_report(export: dict) -> dict:
 # ---------------- Markdown ----------------
 
 def _md_table(headers: list[str], rows: list[list[str]]) -> str:
-    esc = lambda s: str(s).replace("|", "\\|").replace("\n", " ")
+    esc = lambda s: str(s).replace("|", "\\|").replace("\n", "<br>")
     out = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
     out += ["| " + " | ".join(esc(c) for c in r) + " |" for r in rows]
     return "\n".join(out)

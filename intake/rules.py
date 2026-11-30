@@ -126,6 +126,8 @@ def refresh(st: IntakeState, schema: Schema) -> None:
         if fs.status == "na":
             fs.status = fs.prev_status or ("filled" if fs.value not in EMPTY else "missing")
             fs.prev_status = None
+        if fs.status == "filled":
+            st.attorney_items[:] = [x for x in st.attorney_items if not x.startswith(f"{f.label}: ")]
         if f.tier in ("required", "conditional"):
             reason = None
             if fs.status == "undecided" and fs.note == "left_for_attorney":
@@ -142,13 +144,15 @@ def refresh(st: IntakeState, schema: Schema) -> None:
             fs.status = "skipped"
 
 
-def is_done(f: FieldDef, fs: FieldState) -> bool:
+def is_done(f: FieldDef, fs: FieldState, max_attempts: int = 2) -> bool:
+    if f.tier == "once" and fs.status == "vague":
+        return fs.attempts >= max_attempts          # an incomplete answer is asked once more, then accepted as it is
     return fs.status in (DONE_ONCE if f.tier == "once" else DONE_ALWAYS)
 
 
 def gaps(st: IntakeState, schema: Schema) -> list[FieldDef]:
     """Questions still to ask, in the order of the question list (the firm's form order)."""
-    return [f for f in schema.askable if not is_done(f, st.fields[f.id])]
+    return [f for f in schema.askable if not is_done(f, st.fields[f.id], schema.max_attempts)]
 
 
 def next_targets(st: IntakeState, schema: Schema) -> list[FieldDef]:
@@ -160,7 +164,7 @@ def progress(st: IntakeState, schema: Schema) -> dict:
     live = [f for f in schema.askable if st.fields[f.id].status != "na"]
     return {
         "total": len(live),
-        "done": sum(is_done(f, st.fields[f.id]) for f in live),
+        "done": sum(is_done(f, st.fields[f.id], schema.max_attempts) for f in live),
         "attorney": sum(st.fields[f.id].status == "attorney" for f in live),
     }
 
@@ -170,12 +174,15 @@ def progress(st: IntakeState, schema: Schema) -> dict:
 def question_for(f: FieldDef, fs: FieldState) -> str:
     q = f.question
     if fs.status == "undecided":
-        return (f"No problem. This is one of the key items, so let me ask once more: {q} "
-                "If you'd rather leave it for the attorney, just say so.")
+        kept = "That's fine — I've kept what you said." if fs.evidence else "That's fine."
+        return f'{kept} If you can settle it now: {q} Otherwise just say "leave it for the attorney".'
     if fs.status == "vague":
         if fs.note == "unmatched_option":
-            return f"I couldn't match that to one of the options. {q}"
+            return (f"Please choose one of the options: {' / '.join(f.options)}. "
+                    f"I've kept what you wrote as a note. {q}")
         return f"I still need this: {fs.note}. {q}"
+    if fs.status == "missing" and fs.attempts > 1:
+        return f"I still need an answer here. {q}"
     return q
 
 
@@ -230,11 +237,20 @@ CONFUSED = re.compile(r"what do you mean|what does (that|this|it) mean|(don'?t|d
                       r"\b(no idea|not sure|don'?t know) what\b.{0,60}\b(is|are|means?)\b|what('s| is| are) (a|an|the|that|this)\b", re.I)
 
 
+SKIP = re.compile(r"^\W*(skip|pass|next)( (it|this|that)( one)?)?( please)?\W*$", re.I)
+NONE = re.compile(r"^\W*(n/?a|none|nothing|no|nope|not applicable)\W*$", re.I)
+
+
 def classify_reply_meta(text: str) -> str | None:
     """Navigation and empty replies are decided by rules before the model is asked."""
-    if GO_BACK.search(text):
+    t = text.strip()
+    if GO_BACK.search(t):
         return "go_back"
-    if NO_CONTENT.search(text.strip()):
+    if SKIP.search(t):
+        return "skip"
+    if NONE.search(t) or SAME.search(t):
+        return "answered"                           # "none" and "same as above" are answers
+    if NO_CONTENT.search(t):
         return "no_content"
     return None
 
@@ -255,14 +271,14 @@ def classify_reply_rules(text: str, schema: Schema) -> str:
 
 # ---------------- recording an answer ----------------
 
-QUESTION_START = re.compile(r"^(and |also |so |but |or )?(can|could|should|shall|do|does|did|is|are|was|will|would|may|must|"
-                            r"what|which|how|when|where|who|why|whether)\b", re.I)
+QUESTION = re.compile(r"(^|[,;:—–-]\s*|\b(and|but|so|or|also|then)\s+)(can|could|should|shall|do|does|did|is|are|was|will|would|"
+                      r"may|must|what|which|how|when|where|who|why)\b[^,;]*\?$", re.I)
 
 
 def _client_questions(text: str) -> list[str]:
-    """Sentences that are worded as questions ("Should we ...?"), not trailing doubts ("CEO, I guess?")."""
+    """Sentences that contain a worded question ("..., should we ...?"), not trailing doubts ("CEO, I guess?")."""
     parts = re.split(r"(?<=[.?!])\s+", " ".join(text.split()))
-    return [p for p in parts if p.endswith("?") and QUESTION_START.search(p) and not CONFUSED.search(p)]
+    return [p for p in parts if p.endswith("?") and QUESTION.search(p) and not CONFUSED.search(p) and not LEAVE.search(p)]
 
 
 def _flag(st: IntakeState, item: str) -> None:
@@ -290,7 +306,7 @@ def _match_option(f: FieldDef, text: str) -> str | None:
     exact = [o for o in f.options if o.lower() == low.strip()]
     if exact:
         return exact[0]
-    lead = re.match(r"\W*(yes|yep|yeah|no|nope)\b(?!\s+(idea|clue|sure)\b)\s*([,.;:!—-]|$)", low)
+    lead = re.match(r"\W*(yes|yep|yeah|no|nope)\b(?!\s+(idea|clue|sure|one|problem)\b)", low)
     if lead:
         word = "yes" if lead.group(1).startswith("y") else "no"
         return next((o for o in f.options if o.lower() == word), None)
@@ -314,6 +330,10 @@ def _set_choice(f: FieldDef, fs: FieldState, option: str, detail: str) -> None:
         fs.status, fs.note = "filled", None
 
 
+EXTRACT = {"contact_email": re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"),
+           "contact_phone": re.compile(r"\+?\(?\d[\d\s().-]{6,}\d")}
+
+
 def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind: str) -> None:
     """Record a typed reply. kind comes from the model or, without it, from classify_reply_rules."""
     f, fs = schema.by_id[field_id], st.fields[field_id]
@@ -322,30 +342,38 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
         _flag(st, f"Client question ({f.label}): {text}")
         return
     src = f"chat:turn{st.turn}"
-    if field_id == "open_items" and kind != "undecided" and not NOTHING_TO_ADD.search(text):
-        _flag(st, f"Client asks for advice: {text}")
+    if kind == "skip":
+        fs.source, fs.evidence = src, text
+        fs.status, fs.note = ("skipped", None) if f.tier == "once" else ("undecided", None)
+        return
+    if field_id == "open_items":
+        if kind != "undecided" and not NOTHING_TO_ADD.search(text):
+            _flag(st, f"Client asks for advice: {text}")
+    else:
+        _flag_from_text(st, schema, f, text)
     if SAME.search(text) and suggestion_for(f, st, schema):
-        text = suggestion_for(f, st, schema)
-    _flag_from_text(st, schema, f, text)
+        text, kind = suggestion_for(f, st, schema), "answered"
     _keep_history(f, fs)
+    earlier = fs.value if fs.status == "undecided" and isinstance(fs.value, str) else ""
     fs.evidence, fs.source = text, src
+    if f.kind == "choice":                               # typed on a button question
+        option = None if kind == "undecided" else _match_option(f, text)
+        if option is None and kind == "undecided" and LEAVE.search(text):
+            fs.status, fs.note = "undecided", "left_for_attorney"
+        elif option is None:
+            fs.value, fs.detail, fs.status, fs.note, fs.client_note = None, None, "vague", "unmatched_option", text
+        else:
+            rest = text if text.lower() != option.lower() else ""
+            _set_choice(f, fs, option, rest if option in f.detail_if else "")
+            fs.client_note = rest if rest and option not in f.detail_if else None
+        return
     if kind == "undecided":
         fs.status = "undecided"
         fs.note = "left_for_attorney" if LEAVE.search(text) else None
-        if f.kind != "choice":
-            fs.value, fs.detail = text, None            # keep what was said; the status marks it as still open
+        fs.value, fs.detail = (f"{earlier}\n{text}" if earlier else text), None   # keep what was said; the status marks it as open
         return
-    if f.kind == "choice":
-        option = _match_option(f, text)
-        if option is None:
-            fs.value, fs.detail, fs.status, fs.note = text, None, "vague", "unmatched_option"
-            return
-        rest = text if text.lower() != option.lower() else ""
-        _set_choice(f, fs, option, rest if option in f.detail_if else "")
-        if rest and option not in f.detail_if:
-            fs.client_note = rest
-        return
-    fs.value, fs.detail, fs.status, fs.note = text, None, "filled", None
+    found = EXTRACT[field_id].search(text) if field_id in EXTRACT else None
+    fs.value, fs.detail, fs.status, fs.note = (found.group(0) if found else text), None, "filled", None
 
 
 def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) -> str:
@@ -360,9 +388,9 @@ def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) 
     _keep_history(f, fs)
     fs.evidence, fs.source, fs.client_note = None, src, note or None
     if answer.get("attorney") or answer.get("undecided"):
-        fs.status = "undecided"
-        fs.note = "left_for_attorney" if answer.get("attorney") else None
-        shown = "Please leave this for the attorney." if answer.get("attorney") else "Not sure yet."
+        leave = bool(answer.get("attorney")) and f.tier != "once"
+        fs.status, fs.note = "undecided", "left_for_attorney" if leave else None
+        shown = "[Leave it for the attorney]" if leave else "[Not sure yet]"
     elif f.kind == "choice":
         option, detail = str(answer.get("option") or ""), str(answer.get("detail") or "").strip()
         if option not in f.options:

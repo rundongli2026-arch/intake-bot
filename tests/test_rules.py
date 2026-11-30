@@ -52,7 +52,7 @@ def test_required_unsure_is_asked_once_more_then_goes_to_attorney(schema):
     st = engine.start(schema)
     _go_to(st, schema, "formation_state")
     engine.handle(st, schema, "Massachusetts or Delaware, no preference", use_llm=False)
-    assert st.asked == ["formation_state"] and "let me ask once more" in st.messages[-1].content
+    assert st.asked == ["formation_state"] and "If you can settle it now" in st.messages[-1].content
     engine.handle(st, schema, answer={"undecided": True})
     assert st.fields["formation_state"].status == "attorney" and st.asked == ["already_formed"]
     assert any(x.startswith("State of formation: still open after 2 asks") for x in st.attorney_items)
@@ -96,7 +96,7 @@ def test_conditions_and_member_count(schema):
     assert st.fields["member_count"].value == 1
     assert not any(schema.by_id[i].section in (5, 6) for i in asked)       # single member: both sections skipped
     assert "managers" in asked and "member_managers" not in asked
-    assert "fiscal_year" in asked
+    assert "fiscal_year" in asked and "partnership_representative" not in asked
 
 
 def test_rows_missing_a_required_box_are_asked_again(schema):
@@ -149,7 +149,7 @@ def test_no_idea_is_not_no(schema):
     st = engine.start(schema)
     _go_to(st, schema, "capital_calls")
     engine.handle(st, schema, "No idea what a capital call is to be honest", use_llm=False)
-    assert st.fields["capital_calls"].status == "missing" and st.asked == ["capital_calls"]      # asked again, nothing recorded
+    assert st.fields["capital_calls"].value is None and st.asked == ["capital_calls"]            # asked again, nothing recorded
     engine.handle(st, schema, "No, we have not planned any", use_llm=False)
     assert st.fields["capital_calls"].value == ["No"]
 
@@ -189,3 +189,83 @@ def test_partly_unsure_answer_keeps_its_text(schema):
     engine.handle(st, schema, "If someone quits we buy them out. The divorce part I don't know.", use_llm=False)
     fs = st.fields["exit_events"]
     assert fs.status == "undecided" and fs.value.startswith("If someone quits")
+
+
+def test_typed_text_on_a_button_question_is_never_guessed(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "cpa_consulted")
+    engine.handle(st, schema, "kind of, a friend does our taxes", use_llm=False)
+    fs = st.fields["cpa_consulted"]
+    assert fs.value is None and fs.client_note.startswith("kind of") and st.asked == ["cpa_consulted"]
+    assert "Please choose one of the options: Yes / No." in st.messages[-1].content
+    engine.handle(st, schema, answer={"option": "Yes"})
+    assert st.asked == ["cpa_details"]
+    _go_to(st, schema, "loans")
+    engine.handle(st, schema, "yeah my dad lent us 8000 dollars", use_llm=False)
+    assert st.fields["loans"].value == ["Yes"] and st.fields["loans"].detail.startswith("yeah my dad")
+
+
+def test_skip_none_and_empty_replies_do_not_loop(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "company_address")
+    engine.handle(st, schema, "skip", use_llm=False)
+    assert st.fields["company_address"].status == "skipped" and st.asked == ["website"]
+    _go_to(st, schema, "alternate_names")
+    engine.handle(st, schema, "none", use_llm=False)
+    assert st.fields["alternate_names"].value == "none" and st.asked == ["principal_office"]
+    engine.handle(st, schema, "ok", use_llm=False)                      # says nothing: asked again once for free
+    assert st.asked == ["principal_office"] and st.fields["principal_office"].attempts == 1
+    engine.handle(st, schema, "ok", use_llm=False)                      # then it counts as unsure
+    assert st.fields["principal_office"].status == "undecided" and st.asked == ["principal_office"]
+    engine.handle(st, schema, "ok", use_llm=False)
+    assert st.fields["principal_office"].status == "attorney" and st.asked == ["registered_agent"]
+
+
+def test_advice_question_on_an_ask_once_question_keeps_it_open(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "referral")
+    engine.handle(st, schema, "Should we have signed an agreement between us?", use_llm=False)
+    assert st.asked == ["referral"] and st.fields["referral"].status == "missing"
+    engine.handle(st, schema, "My cousin used your firm", use_llm=False)
+    assert st.fields["referral"].status == "filled"
+
+
+def test_questions_inside_an_answer(schema):
+    from intake.rules import _client_questions
+    assert _client_questions("We filed the articles, do we need the annual report already or is that next year?")
+    assert _client_questions("Tobias wrote it at his old job, would they own that then?")
+    assert not _client_questions("can you just leave that for the attorney?")
+    assert not _client_questions("an LLC I think?")
+
+
+def test_go_back_change_is_kept_and_stale_flag_is_dropped(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "formation_state")
+    engine.handle(st, schema, answer={"undecided": True})
+    engine.handle(st, schema, answer={"undecided": True})
+    assert any(x.startswith("State of formation:") for x in st.attorney_items)
+    engine.handle(st, schema, "go back", use_llm=False)
+    engine.handle(st, schema, "Illinois", use_llm=False)
+    assert st.fields["formation_state"].status == "filled"
+    assert not any(x.startswith("State of formation:") for x in st.attorney_items)
+    engine.handle(st, schema, answer={"option": "Yes"})
+    engine.handle(st, schema, "go back", use_llm=False)
+    engine.handle(st, schema, answer={"option": "No"})
+    assert st.fields["already_formed"].history[-1]["value_text"] == "Yes"
+
+
+def test_contact_fields_keep_just_the_address_or_number(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "contact_email")
+    engine.handle(st, schema, "ok ok, dana@pinecrest.example or just call 555-014-2291", use_llm=False)
+    assert st.fields["contact_email"].value == "dana@pinecrest.example"
+    engine.handle(st, schema, "the one I just gave you, 555-014-2291", use_llm=False)
+    assert st.fields["contact_phone"].value == "555-014-2291"
+
+
+def test_same_as_above_inside_a_sentence_still_needs_the_model_but_plain_form_is_an_answer(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "decision_makers")
+    engine.handle(st, schema, "same as above", use_llm=False)
+    fs = st.fields["decision_makers"]
+    assert fs.status == "filled" and "name-member_managers-1" in fs.value

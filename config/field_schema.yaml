@@ -557,6 +557,7 @@ fields:
     label: Partnership representative
     tier: once
     source: E08
+    applies_if: {field: member_count, gte: 2}
     question: Who should serve as the tax matters partner / partnership representative, if applicable?
   - id: fiscal_year
     section: 7

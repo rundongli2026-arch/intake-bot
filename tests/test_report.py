@@ -32,7 +32,7 @@ def test_nothing_the_client_gave_is_lost(schema):
         st, asked = run_all(schema, overrides)
         export = export_dict(st, schema)
         r = build_report(export)
-        md = render_markdown(r).replace("\\|", "|")
+        md = render_markdown(r).replace("\\|", "|").replace("<br>", " ")
         facts = _flat(md.split("## 3. Facts collected")[1].split("## 4. Changes made")[0])
         doc = Document(io.BytesIO(render_docx(r)))
         cells = _flat(" ".join(c.text for t in doc.tables for row in t.rows for c in row.cells))

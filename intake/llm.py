@@ -96,6 +96,9 @@ Examples (question topic in brackets):
 [registered agent] "Not decided yet, leave it for the attorney." -> undecided
 [management structure] "Manager-managed would be fine, but let the attorney decide." -> undecided
 [website] "No" -> answered
+[company address] "the same one I gave before" -> answered
+[decision-makers] "me again" -> answered
+[alternate names] "none" -> answered
 [any] "what do you mean?" -> off_topic
 [contributions] "decide it now" -> no_content
 [buy-sell details] "i want to answer the last question" -> go_back"""

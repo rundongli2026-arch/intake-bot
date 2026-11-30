@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from . import llm
-from .rules import (classify_reply_meta, classify_reply_rules, gaps, next_targets, question_for, record_answer,
-                    record_reply, refresh)
+from .rules import (classify_reply_meta, classify_reply_rules, next_targets, question_for, record_answer,
+                    record_reply, refresh, value_text)
 from .schema import Schema
 from .state import FieldState, IntakeState, Message
 
@@ -11,31 +11,31 @@ INTRO = ("Hello — I'm the intake assistant. I'll ask about your company one qu
          "If something is still undecided, just say so. To change your previous answer, say \"go back\". "
          "(I can't give legal advice, but I'll pass any questions to the attorney.)")
 LEGAL_NOTICE = "I can't give legal or tax advice, but I've noted your question for the attorney."
-OFF_TOPIC_NOTICE = "No problem — let me put it another way."
+OFF_TOPIC_NOTICE = "Sorry — I didn't get an answer from that."
 NO_CONTENT_NOTICE = "Sure — go ahead."
 
 
 def _plain_reask(st: IntakeState, schema: Schema, fid: str) -> str:
-    """The client did not understand: ask again. Free once per question."""
+    """No answer came through: ask again. Free once per question."""
     f = schema.by_id[fid]
     st.fields[fid].reasked = True
     st.asked = [fid]
-    tail = (" If you'd rather not answer now, just say so." if f.tier == "once"
-            else " If it's still open, just say so and I'll leave it for the attorney.")
+    tail = (' If you are not sure what this means or would rather move on, say "not sure" or "skip".' if f.tier == "once"
+            else ' If you are not sure what this means, say "leave it for the attorney".')
     return f.question + tail
 
 
-def _ask_next(st: IntakeState, schema: Schema, same_as: str | None = None) -> str:
+def _ask_next(st: IntakeState, schema: Schema) -> str:
     targets = next_targets(st, schema)
     if not targets:
         st.done, st.asked = True, []
-        n = len(st.attorney_items)
-        tail = f" The attorney will follow up on {n} item(s) flagged for review." if n else ""
-        return "That's everything I need for now — thank you!" + tail + " You can download the report."
+        tail = ""
+        if st.attorney_items:
+            tail = ("\n\nThe attorney will follow up on:\n" + "\n".join(f"- {x}" for x in st.attorney_items) + "\n\n")
+        return "That's everything I need for now — thank you!" + (tail or " ") + "You can download the report."
     t = targets[0]
     st.asked = [t.id]
-    if t.id != same_as:                 # re-asking after a legal question does not count as an ask
-        st.fields[t.id].attempts += 1
+    st.fields[t.id].attempts += 1
     head = ""
     if t.section != st.last_section:
         head = f"**{schema.section_by_id[t.section]['title']}**\n\n"
@@ -56,7 +56,12 @@ def _go_back(st: IntakeState, schema: Schema, current_id: str | None) -> str:
     if not u:
         return "There's no earlier question to go back to."
     fid = u["field_id"]
+    f, undone = schema.by_id[fid], st.fields[fid]
     st.fields[fid] = FieldState.model_validate(u["field_state"])
+    if undone.status == "filled":                     # so the report can show what was changed
+        text = " — ".join(x for x in (value_text(f, undone), undone.detail or "") if x)
+        st.fields[fid].history.append({"value": undone.value, "value_text": text, "status": "filled", "source": undone.source})
+    st.fields[fid].attempts = 1
     st.attorney_items = list(u["attorney_items"])
     if current_id and current_id != fid and st.fields[current_id].attempts > 0:
         st.fields[current_id].attempts -= 1           # the current question was never really asked
@@ -64,7 +69,6 @@ def _go_back(st: IntakeState, schema: Schema, current_id: str | None) -> str:
     st.done = False
     refresh(st, schema)
     st.asked = [fid]
-    f = schema.by_id[fid]
     st.last_section = f.section
     return f"Of course — back to **{f.label}**.\n\n" + f.question
 
@@ -81,6 +85,8 @@ def _after(st: IntakeState, schema: Schema, asked_id: str) -> list[str]:
         return [f"Understood — I'll leave **{f.label}** for the attorney."]
     if fs.status == "undecided" and f.tier == "once":
         return [f"No problem — I'll note **{f.label}** as still open."]
+    if fs.status == "skipped":
+        return ["No problem — skipped."]
     return []
 
 
@@ -130,29 +136,25 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
         st.messages.append(Message(role="assistant", content="The intake is complete. Say \"go back\" to change your last answer."))
         return warnings
     f = schema.by_id[asked_id]
-    if kind == "no_content":
-        tail = " If you'd rather leave it for the attorney, just say so." if f.tier != "once" else ""
-        st.messages.append(Message(role="assistant", content=f"{NO_CONTENT_NOTICE} {f.question}{tail}"))
-        return warnings
-    if kind == "off_topic":
-        if not st.fields[asked_id].reasked:           # the first re-ask is free, later ones count
-            st.messages.append(Message(role="assistant", content=f"{OFF_TOPIC_NOTICE} {_plain_reask(st, schema, asked_id)}"))
+    if kind in ("no_content", "off_topic"):           # nothing to record: the first re-ask is free, then it counts
+        if not st.fields[asked_id].reasked:
+            notice = NO_CONTENT_NOTICE if kind == "no_content" else OFF_TOPIC_NOTICE
+            st.messages.append(Message(role="assistant", content=f"{notice} {_plain_reask(st, schema, asked_id)}"))
             return warnings
-        refresh(st, schema)
-        st.messages.append(Message(role="assistant", content=_ask_next(st, schema)))
-        return warnings
-
+        kind = "skip"
     if kind == "legal_question" and asked_id == "open_items":
         kind = "answered"                             # this question exists to collect questions for the attorney
+
     _snapshot(st, asked_id)
     items = list(st.attorney_items)
     record_reply(st, schema, asked_id, user_text, kind)
-    refresh(st, schema)
     parts = []
     if kind == "legal_question":
+        st.fields[asked_id].attempts -= 1             # asking for advice does not use up an ask
         parts.append(LEGAL_NOTICE)
-    else:
+    refresh(st, schema)
+    if kind != "legal_question":
         parts += _after(st, schema, asked_id) + _noted(st, items)
-    parts.append(_ask_next(st, schema, same_as=asked_id if kind == "legal_question" else None))
+    parts.append(_ask_next(st, schema))
     st.messages.append(Message(role="assistant", content="\n\n".join(parts)))
     return warnings
