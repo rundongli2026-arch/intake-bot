@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Answer, api, Session } from "@/lib/api";
+import { Answer, api, DraftDoc, Session } from "@/lib/api";
 import { AnswerBox } from "@/components/AnswerBox";
 import { Markdown } from "@/components/Markdown";
 
@@ -9,6 +9,7 @@ export default function Page() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [back, setBack] = useState("");
+  const [docs, setDocs] = useState<DraftDoc[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -17,6 +18,7 @@ export default function Page() {
     if (id) api.get(id).then(setS).catch(() => {});
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [s?.messages.length, s?.current?.id]);
+  useEffect(() => { if (s) api.documents(s.id).then(setDocs).catch(() => setDocs([])); }, [s?.id, s?.messages.length]);
 
   async function run(call: () => Promise<Session>) {
     if (busy) return;
@@ -44,6 +46,20 @@ export default function Page() {
             <button type="button" className={btn} disabled={busy} onClick={() => run(api.create)}>Start a new intake</button>
             {p && <p className="mt-2 text-[13px] text-ink-3">{p.done} of {p.total} questions done{p.attorney ? ` · ${p.attorney} for the attorney` : ""}</p>}
           </section>
+          {s && docs.length > 0 && (
+            <section>
+              <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Draft documents</h2>
+              <div className="space-y-1.5">
+                {docs.map((d) => d.template_found ? (
+                  <a key={d.id} className={btn + " block"} href={api.documentUrl(s.id, d.id)}>
+                    {d.title}<span className="block text-[12px] text-ink-3">{d.filled} of {d.total} blanks filled</span>
+                  </a>
+                ) : (
+                  <p key={d.id} className="text-[12px] text-ink-3">{d.title}: template file not in templates/</p>
+                ))}
+              </div>
+            </section>
+          )}
           <section>
             <h2 className="mb-2 font-sans text-[13px] font-medium text-ink-2">Export</h2>
             <div className="space-y-1.5">

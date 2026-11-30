@@ -21,3 +21,5 @@ node_modules/
 
 # local scratch
 _to_delete/
+# the firm's templates stay out of the repository
+templates/*.docx

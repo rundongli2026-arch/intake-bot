@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from .forms import fill_plan
 from .rules import applies, gaps, value_text
 from .schema import Schema
 from .state import IntakeState
@@ -25,5 +26,6 @@ def export_dict(st: IntakeState, schema: Schema) -> dict:
         ],
         "open_items": [f.id for f in gaps(st, schema)],
         "attorney_items": st.attorney_items,
+        "documents": fill_plan(st, schema),
         "transcript": [m.model_dump() for m in st.messages],
     }

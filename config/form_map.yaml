@@ -1,0 +1,43 @@
+# Which intake answer goes into which blank of the firm's document templates.
+# Based on the team's content map ("3_Mapped Values", Nov 22) for the first two documents.
+#
+# template:  file name inside templates/ (the firm's Word template, unchanged)
+# blanks:    one entry per [PLACEHOLDER] in the template
+#   source:  an intake question id - its answer is used as given
+#   rule:    a named rule in intake/forms.py for values that need more than one answer
+#   none:    why this blank is never filled from the intake (the attorney completes it)
+#   review:  a standing note for the attorney about this blank
+# A blank with no usable answer is left in the document exactly as it is, e.g. [DATE].
+
+forms:
+  - id: llc_agreement
+    title: LLC Agreement
+    template: "LLC Agreement_Template (PLT 10.13.26)(6494427.2).docx"
+    review: This template is written for a single member who is also the manager, and for a Delaware LLC.
+    blanks:
+      "[COMPANY NAME]": {source: company_name}
+      "[DATE]": {none: "Used for both the agreement date and the filing date; set by the attorney."}
+      "[MEMBER/MANAGER NAME]": {rule: member_names}
+      "[REGISTERED AGENT NAME]": {rule: registered_agent_name}
+      "[REGISTERED OFFICE ADDRESS]": {rule: registered_office_address}
+      "[PRINCIPAL OFFICE ADDRESS]": {rule: principal_office}
+      "[MEMBER ADDRESS]": {rule: member_addresses}
+
+  - id: initial_consent
+    title: Initial Consent
+    template: "Initial Consent_Template (PLT 10.13.26)(6494451.2).docx"
+    review: This template is written for a Massachusetts LLC with two managers and two members.
+    blanks:
+      "[COMPANY NAME]": {source: company_name}
+      "[DATE]": {none: "Date of the consent; set by the attorney."}
+      "[FORMATION DATE]": {source: formation_date}
+      "[MANAGER NAME 1]": {rule: manager_1}
+      "[MANAGER NAME 2]": {rule: manager_2}
+      "[CHIEF EXECUTIVE OFFICER NAME]": {rule: ceo_name}
+      "[PARTNERSHIP REPRESENTATIVE NAME]": {source: partnership_representative}
+      "[OPERATING AGREEMENT DATE]": {none: "Date of the operating agreement; set by the attorney."}
+      # The four below are in the template but not yet in the team's content map.
+      "[MEMBER NAME 1]": {rule: member_1}
+      "[MEMBER NAME 2]": {rule: member_2}
+      "[FISCAL YEAR END DATE]": {rule: fiscal_year_end}
+      "[SUBSIDIARY NAME]": {none: "Not asked in the intake."}

@@ -119,6 +119,7 @@ def build_report(export: dict) -> dict:
         "open_items": [{"label": f["label"], "section": f["section"], "status": STATUS_TEXT[f["status"]],
                         "value": _answer(f) or f.get("evidence") or ""} for f in open_items],
         "not_applicable": [{"label": f["label"], "section": f["section"]} for f in na],
+        "documents": export.get("documents", []),
         "transcript": export["transcript"],
     }
 
@@ -161,6 +162,14 @@ def render_markdown(r: dict) -> str:
         if r["open_items"] else ["None.", ""]
     L += ["## 6. Not applicable (skipped by rules)", ""]
     L += [", ".join(f"{n['label']} ({n['section']})" for n in r["not_applicable"]) or "None.", ""]
+    L += ["## 7. Draft documents", "",
+          "Blanks in the firm's templates filled from the answers above. A blank with no definite answer is left as it is in the draft.", ""]
+    for d in r["documents"]:
+        L += [f"### {d['title']} — {d['filled']} of {d['total']} blanks filled", ""]
+        if d["review"]:
+            L += [f"_{d['review']}_", ""]
+        L += [_md_table(["Blank", "Value", "Taken from", "Note for the attorney"],
+                        [[b["blank"], b["value"] or "(left blank)", b["source"], b["note"]] for b in d["blanks"]]), ""]
     L += ["## Appendix: chat transcript", ""]
     L += [f"**{m['role'].capitalize()}:** {m['content']}\n" for m in r["transcript"]]
     return "\n".join(L)
@@ -226,6 +235,15 @@ def render_docx(r: dict) -> bytes:
         doc.add_paragraph("None.")
     doc.add_heading("6. Not applicable (skipped by rules)", 1)
     doc.add_paragraph(", ".join(f"{n['label']} ({n['section']})" for n in r["not_applicable"]) or "None.")
+    doc.add_heading("7. Draft documents", 1)
+    doc.add_paragraph("Blanks in the firm's templates filled from the answers above. "
+                      "A blank with no definite answer is left as it is in the draft.")
+    for d in r["documents"]:
+        doc.add_heading(f"{d['title']} — {d['filled']} of {d['total']} blanks filled", 2)
+        if d["review"]:
+            doc.add_paragraph(d["review"]).runs[0].italic = True
+        table(["Blank", "Value", "Taken from", "Note for the attorney"],
+              [[b["blank"], b["value"] or "(left blank)", b["source"], b["note"]] for b in d["blanks"]])
     doc.add_heading("Appendix: chat transcript", 1)
     for m in r["transcript"]:
         p = doc.add_paragraph()

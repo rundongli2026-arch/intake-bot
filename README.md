@@ -41,6 +41,14 @@ Question tiers, set in `config/field_schema.yaml`:
 
 Question kinds: `text`, `longtext`, `choice` (buttons, with an optional detail box), `rows` (one row per person or item) and `checklist`. 11 of the questions were added at the attorneys' request (`origin: attorney`); the other 56 askable questions cover all 53 questions on the firm's form.
 
+## Draft documents
+
+After (or during) the chat, the assistant fills the blanks of the firm's Word templates from the answers: the LLC Agreement and the Initial Consent to start. It follows the team's content map, kept in `config/form_map.yaml`: each `[PLACEHOLDER]` is tied to one intake question or to a small named rule in `intake/forms.py` (for example "first manager listed"). No model is involved.
+
+- A blank is filled only when the intake has a definite answer. Otherwise it stays in the draft exactly as it was (for example `[DATE]`).
+- The handoff report gets a section listing every blank: the value, the question it came from, and a note for the attorney (why it was left blank, or what to check).
+- The templates themselves are not in the repository. Put them in `templates/` under the names given in `templates/README.md`; the page then shows a download link per document.
+
 ## Quick start
 
 You need [Python 3.10+](https://www.python.org/downloads/), [Node.js 20.9+](https://nodejs.org/) and your own OpenAI API key.
@@ -83,9 +91,12 @@ backend/main.py            FastAPI: sessions, replies, exports (sessions saved t
 intake/rules.py            Rule engine: next question, conditions, recording answers, attorney referral
 intake/llm.py              The one model call: label a typed reply
 intake/engine.py           Conversation flow
+intake/forms.py            Draft documents: fills the blanks of the firm's templates from the answers
 intake/report.py           Handoff report (Markdown and Word)
 intake/export.py           Export JSON
 config/field_schema.yaml   Question list and phrase lists
+config/form_map.yaml       Which answer goes into which blank of each template
+templates/                 The firm's Word templates go here (not committed)
 frontend/                  Next.js single page: start / export on the left, chat with answer controls on the right
 tools/chat_cli.py          The same chat from the command line, one turn per call
 samples/                   5 filled-in copies of the firm's form (.docx), kept for reference; the app no longer reads them
@@ -98,7 +109,7 @@ tests/                     Unit tests, no API calls
 python -m pytest -q
 ```
 
-18 tests covering the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation, and a check that nothing the client gave is left out of the report. They run without an API key.
+39 tests covering the question order, conditions, button and typed answers, attorney referral, "go back", the API, report generation, filling template blanks, and a check that nothing the client gave is left out of the report. They run without an API key.
 
 ## Known limitations
 
@@ -109,4 +120,5 @@ python -m pytest -q
 - A typed reply is recorded under the question that was asked, even if it also mentions something another question covers.
 - A typed reply that answers one part and leaves another open is recorded as answered. The open part is in the report text but not on the attorney list.
 - Documents are only listed, never uploaded.
+- Draft documents: both templates assume one fixed shape (the LLC Agreement a single member who is also the manager, in Delaware; the Initial Consent two managers and two members, in Massachusetts). Other shapes are filled as far as the content map goes and flagged for the attorney. Blanks inside Word text boxes are not replaced.
 - Sensitive data such as SSNs is not blocked; the EIN question asks for a name only.

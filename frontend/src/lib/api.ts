@@ -14,6 +14,8 @@ export interface Session {
   id: string; done: boolean; messages: Message[]; warnings: string[];
   current: Current | null; progress: { total: number; done: number; attorney: number };
 }
+/** One of the firm's templates and how many of its blanks the answers so far can fill. */
+export interface DraftDoc { id: string; title: string; filled: number; total: number; template_found: boolean }
 /** An answer given with the on-screen controls; typed replies are sent as text instead. */
 export type Answer =
   | { undecided: true } | { attorney: true }
@@ -39,5 +41,7 @@ export const api = {
   say: (id: string, text: string) => post(`${API}/api/sessions/${id}/reply`, { text, use_llm: true }).then(j<Session>),
   answer: (id: string, answer: Answer) => post(`${API}/api/sessions/${id}/reply`, { answer }).then(j<Session>),
   reportUrl: (id: string, fmt: "md" | "docx") => `${API}/api/sessions/${id}/report.${fmt}`,
+  documents: (id: string) => fetch(`${API}/api/sessions/${id}/documents`).then(j<DraftDoc[]>),
+  documentUrl: (id: string, form: string) => `${API}/api/sessions/${id}/documents/${form}.docx`,
   exportUrl: (id: string) => `${API}/api/sessions/${id}/export.json`,
 };

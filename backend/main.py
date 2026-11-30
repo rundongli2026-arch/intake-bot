@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from intake import engine, llm
 from intake.export import export_dict
+from intake.forms import TemplateMissing, fill_plan, render_form
 from intake.report import build_report, render_docx, render_markdown
 from intake.rules import classify_reply_meta, current_view, progress
 from intake.schema import load_schema
@@ -131,3 +132,21 @@ def report_docx(sid: str):
     data = render_docx(build_report(export_dict(_load(sid), schema)))
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": f'attachment; filename="intake_report_{sid}.docx"'})
+
+
+@app.get("/api/sessions/{sid}/documents")
+def documents(sid: str):
+    """What would go into each blank of the firm's document templates, and why the rest stay blank."""
+    return fill_plan(_load(sid), schema)
+
+
+@app.get("/api/sessions/{sid}/documents/{form_id}.docx")
+def document_docx(sid: str, form_id: str):
+    try:
+        data, name = render_form(form_id, _load(sid), schema)
+    except KeyError:
+        raise HTTPException(404, "Unknown document")
+    except TemplateMissing as e:
+        raise HTTPException(404, str(e))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
