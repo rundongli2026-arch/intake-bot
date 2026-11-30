@@ -1,4 +1,4 @@
-/** Renders the tiny Markdown subset assistant messages use: **bold**, numbered lists, paragraphs. */
+/** Renders the tiny Markdown subset assistant messages use: **bold**, numbered and bulleted lists, paragraphs. */
 function inline(text: string): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((p, i) =>
@@ -14,6 +14,15 @@ export function Markdown({ text }: { text: string }) {
         const lines = b.split("\n").filter(Boolean);
         if (lines.length && lines.every((l) => /^\d+\.\s/.test(l))) {
           return <ol key={i}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\d+\.\s/, ""))}</li>)}</ol>;
+        }
+        const head = lines.filter((l) => !/^-\s/.test(l)), items = lines.filter((l) => /^-\s/.test(l));
+        if (items.length) {
+          return (
+            <div key={i}>
+              {head.length > 0 && <p>{inline(head.join(" "))}</p>}
+              <ul className="list-disc pl-5">{items.map((l, k) => <li key={k}>{inline(l.replace(/^-\s/, ""))}</li>)}</ul>
+            </div>
+          );
         }
         return <p key={i}>{inline(lines.join(" "))}</p>;
       })}

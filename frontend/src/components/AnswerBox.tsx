@@ -19,8 +19,16 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
 
   const withNote = <T extends object>(a: T) => (note.trim() ? { ...a, note: note.trim() } : a);
   const needsDetail = option !== null && q.detail_if.includes(option);
+  const label = "block text-[12px] font-medium text-ink-2";
+  const head = (
+    <p className="text-[14px] font-medium">
+      <span className="mr-2 text-[12px] font-normal text-ink-3">{q.section}</span>{q.question}
+    </p>
+  );
   const noteBox = (
-    <input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (optional)" />
+    <label className={label}>Note (optional)
+      <input className={input + " mt-1 font-normal"} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything you want to add, or a question for the attorney" />
+    </label>
   );
   const escape = (
     <div className="flex flex-wrap gap-2">
@@ -34,6 +42,7 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
   if (q.kind === "choice") {
     return (
       <div className="space-y-2">
+        {head}
         <div className="flex flex-wrap gap-2">
           {q.options.map((o) => (
             <button key={o} type="button" disabled={busy} onClick={() => setOption(o)}
@@ -43,7 +52,9 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
           ))}
         </div>
         {needsDetail && (
-          <textarea className={input} rows={2} value={detail} onChange={(e) => setDetail(e.target.value)} placeholder={q.detail_label} />
+          <label className={label}>{q.detail_label}
+            <textarea className={input + " mt-1 font-normal"} rows={2} value={detail} onChange={(e) => setDetail(e.target.value)} />
+          </label>
         )}
         {noteBox}
         <div className="flex items-center justify-between gap-2">
@@ -57,13 +68,19 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
 
   if (q.kind === "rows") {
     const set = (i: number, key: string, v: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [key]: v } : r)));
+    const grid = { gridTemplateColumns: `repeat(${q.columns.length}, minmax(0, 1fr)) 2.25rem` };
     return (
       <div className="space-y-2">
+        {head}
+        <div className="grid gap-2" style={grid}>
+          {q.columns.map((c) => <span key={c.key} className={label}>{c.label}{c.required ? " *" : ""}</span>)}
+          <span />
+        </div>
         {rows.map((r, i) => (
-          <div key={i} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${q.columns.length}, minmax(0, 1fr)) auto` }}>
+          <div key={i} className="grid gap-2" style={grid}>
             {q.columns.map((c) => (
               <input key={c.key} className={input} value={r[c.key] ?? ""} onChange={(e) => set(i, c.key, e.target.value)}
-                placeholder={c.label + (c.required ? " *" : "")} aria-label={`${c.label}, row ${i + 1}`} />
+                aria-label={`${c.label}, row ${i + 1}`} />
             ))}
             <button type="button" className={quiet} disabled={rows.length === 1} aria-label={`Remove row ${i + 1}`}
               onClick={() => setRows(rows.filter((_, n) => n !== i))}>×</button>
@@ -84,6 +101,7 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
   if (q.kind === "checklist") {
     return (
       <div className="space-y-2">
+        {head}
         {q.items.map((item) => (
           <div key={item} className="space-y-1">
             <label className="flex items-start gap-2 text-[14px]">
@@ -92,7 +110,7 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
               <span>{item}</span>
             </label>
             {item in checked && (
-              <input className={input} value={checked[item] ?? ""} placeholder="Note (optional)"
+              <input className={input} value={checked[item] ?? ""} placeholder="Note about this document (optional)"
                 onChange={(e) => setChecked({ ...checked, [item]: e.target.value })} />
             )}
           </div>
@@ -113,6 +131,7 @@ export function AnswerBox({ q, busy, onSay, onAnswer }: {
   const send = () => { const t = text.trim(); if (t && !busy) onSay(t); };
   return (
     <form onSubmit={(e) => { e.preventDefault(); send(); }} className="space-y-2">
+      {head}
       {(q.suggestion || q.pick.length > 0) && (
         <div className="flex flex-wrap gap-2">
           {q.suggestion && <button type="button" className={quiet} onClick={() => setText(q.suggestion)}>Same as above</button>}

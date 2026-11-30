@@ -16,7 +16,7 @@ export default function Page() {
     const id = new URLSearchParams(window.location.search).get("s");
     if (id) api.get(id).then(setS).catch(() => {});
   }, []);
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [s?.messages.length]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [s?.messages.length, s?.current?.id]);
 
   async function run(call: () => Promise<Session>) {
     if (busy) return;
@@ -78,7 +78,7 @@ export default function Page() {
             </div>
           </div>
           {s && (
-            <div className="border-t border-rule bg-sheet px-6 py-3">
+            <div className="max-h-[60vh] overflow-y-auto border-t border-rule bg-sheet px-6 py-3">
               <div className="mx-auto max-w-3xl">
                 {s.current ? (
                   <AnswerBox key={`${s.current.id}:${s.messages.length}`} q={s.current} busy={busy} onSay={say} onAnswer={answer} />
