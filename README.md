@@ -47,7 +47,7 @@ After (or during) the chat, the assistant fills the blanks of the firm's Word te
 
 - A blank is filled only when the intake has a definite answer. Otherwise it stays in the draft exactly as it was (for example `[DATE]`).
 - The handoff report gets a section listing every blank: the value, the question it came from, and a note for the attorney (why it was left blank, or what to check).
-- The templates themselves are not in the repository. Put them in `templates/` under the names given in `templates/README.md`; the page then shows a download link per document.
+- The firm's templates are in `templates/` and are used unchanged. To add a document, put its template there and list its blanks in `config/form_map.yaml`; the page then shows a download link for it.
 
 ## Quick start
 
@@ -96,7 +96,7 @@ intake/report.py           Handoff report (Markdown and Word)
 intake/export.py           Export JSON
 config/field_schema.yaml   Question list and phrase lists
 config/form_map.yaml       Which answer goes into which blank of each template
-templates/                 The firm's Word templates go here (not committed)
+templates/                 The firm's Word templates, used unchanged
 frontend/                  Next.js single page: start / export on the left, chat with answer controls on the right
 tools/chat_cli.py          The same chat from the command line, one turn per call
 samples/                   5 filled-in copies of the firm's form (.docx), kept for reference; the app no longer reads them
