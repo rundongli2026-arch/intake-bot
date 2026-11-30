@@ -19,7 +19,7 @@ def test_report_sections(schema):
     r = build_report(export_dict(st, schema))
     md = render_markdown(r)
     assert "Halcyon" in md and "## 2. Items for attorney review" in md
-    assert "Should we list two contacts?" in md and "No — the chat was not finished" in md
+    assert "- (Primary contact): Should we list two contacts?" in md and "No — the chat was not finished" in md
     data = render_docx(r)
     assert data[:2] == b"PK" and len(data) > 10000
     assert "sk-" not in md

@@ -104,7 +104,7 @@ def test_rows_missing_a_required_box_are_asked_again(schema):
     _go_to(st, schema, "members")
     engine.handle(st, schema, answer={"rows": [{"name": "Ana", "ownership": "60%"}, {"name": "Ben"}]})
     assert st.fields["members"].status == "vague" and st.asked == ["members"]
-    assert "ownership percentage or units for every row" in st.messages[-1].content
+    assert "ownership percentage or units for Ben" in st.messages[-1].content
     engine.handle(st, schema, answer={"rows": [{"name": "Ana", "ownership": "60%"}, {"name": "Ben", "ownership": "30%"}]})
     assert st.fields["member_count"].value == 2
     assert any("add up to 90%" in x for x in st.attorney_items)
@@ -143,3 +143,49 @@ def test_done_means_nothing_left(schema):
     st, _ = run_all(schema)
     refresh(st, schema)
     assert st.done and gaps(st, schema) == []
+
+
+def test_no_idea_is_not_no(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "capital_calls")
+    engine.handle(st, schema, "No idea what a capital call is to be honest", use_llm=False)
+    assert st.fields["capital_calls"].status == "missing" and st.asked == ["capital_calls"]      # asked again, nothing recorded
+    engine.handle(st, schema, "No, we have not planned any", use_llm=False)
+    assert st.fields["capital_calls"].value == ["No"]
+
+
+def test_only_real_questions_go_to_the_attorney(schema):
+    st = engine.start(schema)
+    engine.handle(st, schema, "Tidewater Kelp", use_llm=False)
+    engine.handle(st, schema, "Marisol Okafor. I guess CEO? We have no titles yet", use_llm=False)
+    assert st.attorney_items == [] and "noted your question" not in st.messages[-1].content
+    _go_to(st, schema, "regulatory_issues")
+    engine.handle(st, schema, answer={"option": "Yes", "detail": "A state lease", "note": "Can the lease be moved to the company?"})
+    assert st.attorney_items == ["Client question (Regulatory / licensing / compliance issues): Can the lease be moved to the company?"]
+    assert st.messages[-1].content.startswith("I've noted your question for the attorney.")
+
+
+def test_typed_same_as_above_uses_the_earlier_answer(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "company_address")
+    engine.handle(st, schema, "48 Granite Point Road, Rockland, ME", use_llm=False)
+    _go_to(st, schema, "principal_office")
+    engine.handle(st, schema, "same as above", use_llm=False)
+    assert st.fields["principal_office"].value == "48 Granite Point Road, Rockland, ME"
+
+
+def test_closing_question_keeps_the_clients_questions(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "open_items")
+    engine.handle(st, schema, "Yes. Should we put the loan in writing?", use_llm=False)
+    fs = st.fields["open_items"]
+    assert fs.status == "filled" and "loan in writing" in fs.value and st.asked == ["other_information"]
+    assert any(x.startswith("Client asks for advice") for x in st.attorney_items)
+
+
+def test_partly_unsure_answer_keeps_its_text(schema):
+    st = engine.start(schema)
+    _go_to(st, schema, "exit_events")
+    engine.handle(st, schema, "If someone quits we buy them out. The divorce part I don't know.", use_llm=False)
+    fs = st.fields["exit_events"]
+    assert fs.status == "undecided" and fs.value.startswith("If someone quits")

@@ -7,6 +7,7 @@ render_docx(report) -> bytes
 from __future__ import annotations
 
 import io
+import re
 from datetime import datetime
 
 STATUS_TEXT = {
@@ -69,15 +70,19 @@ def build_report(export: dict) -> dict:
         sections.setdefault(f["section"], []).append(f)
 
     attorney_fields = [f for f in fields if f["status"] == "attorney"]
-    client_questions = [x[len("Client question: "):] for x in export["attorney_items"] if x.startswith("Client question: ")]
+    from_client = ("Client question", "Client note", "Client asks")
+    client_questions = [re.sub(r"^Client (question|note|asks for advice)\s*", "", x).lstrip(": ")
+                        for x in export["attorney_items"] if x.startswith(from_client)]
     attorney_reasons = {x.split(":", 1)[0]: x.split(":", 1)[1].strip()
-                        for x in export["attorney_items"] if not x.startswith("Client question: ") and ":" in x}
+                        for x in export["attorney_items"] if not x.startswith(from_client) and ":" in x}
+    other_flags = [x for x in export["attorney_items"]
+                   if not x.startswith(from_client) and x.split(":", 1)[0] not in {f["label"] for f in attorney_fields}]
 
     changes = []
     for f in fields:
         for h in f.get("history", []):
             if h.get("value") not in (None, "", []) and h.get("value") != f["value"] and f["value"] not in (None, "", []):
-                changes.append({"label": f["label"], "old": _val(h["value"]), "new": _answer(f),
+                changes.append({"label": f["label"], "old": h.get("value_text") or _val(h["value"]), "new": _answer(f),
                                 "old_source": _source_text(h.get("source")), "new_source": _source_text(f["source"])})
 
     open_items = [f for f in fields if f["status"] in ("missing", "vague", "undecided", "skipped")]
@@ -102,6 +107,7 @@ def build_report(export: dict) -> dict:
         "attorney_fields": [{"label": f["label"], "section": f["section"], "value": _answer(f) or f.get("evidence") or "",
                              "reason": attorney_reasons.get(f["label"], "")} for f in attorney_fields],
         "client_questions": client_questions,
+        "other_flags": other_flags,
         "sections": [{"title": title, "rows": [{
             "label": f["label"], "tier": f["tier"],
             "status": STATUS_TEXT[f["status"]], "value": _answer(f),
@@ -133,8 +139,10 @@ def render_markdown(r: dict) -> str:
                         [[a["label"], a["section"], a["value"], a["reason"]] for a in r["attorney_fields"]]), ""]
     else:
         L += ["No fields were escalated.", ""]
-    L += ["**Questions the client asked (not answered by the assistant):**", ""]
+    L += ["**Questions and requests from the client (not answered by the assistant):**", ""]
     L += [f"- {q}" for q in r["client_questions"]] or ["- None"]
+    if r["other_flags"]:
+        L += ["", "**Flagged by the rules:**", ""] + [f"- {x}" for x in r["other_flags"]]
     L += ["", "## 3. Facts collected", ""]
     for s in r["sections"]:
         if not s["rows"]:
@@ -188,9 +196,13 @@ def render_docx(r: dict) -> bytes:
               [[a["label"], a["section"], a["value"], a["reason"]] for a in r["attorney_fields"]])
     else:
         doc.add_paragraph("No fields were escalated.")
-    doc.add_paragraph("Questions the client asked (not answered by the assistant):")
+    doc.add_paragraph("Questions and requests from the client (not answered by the assistant):")
     for q in r["client_questions"] or ["None"]:
         doc.add_paragraph(q, style="List Bullet")
+    if r["other_flags"]:
+        doc.add_paragraph("Flagged by the rules:")
+        for x in r["other_flags"]:
+            doc.add_paragraph(x, style="List Bullet")
     doc.add_heading("3. Facts collected", 1)
     for s in r["sections"]:
         if not s["rows"]:

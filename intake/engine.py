@@ -84,6 +84,12 @@ def _after(st: IntakeState, schema: Schema, asked_id: str) -> list[str]:
     return []
 
 
+def _noted(st: IntakeState, before: list[str]) -> list[str]:
+    """Tell the client when something they wrote was passed to the attorney."""
+    new = [x for x in st.attorney_items if x not in before and x.startswith(("Client question", "Client note", "Client asks"))]
+    return ["I've noted your question for the attorney."] if new else []
+
+
 def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool = True,
            answer: dict | None = None) -> list[str]:
     """One client turn. `answer` is set when the client used the on-screen controls; otherwise `user_text` was typed."""
@@ -101,7 +107,8 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
         st.undo = {"field_id": asked_id, "field_state": before, "attorney_items": items}
         st.messages.append(Message(role="user", content=shown))
         refresh(st, schema)
-        st.messages.append(Message(role="assistant", content="\n\n".join(_after(st, schema, asked_id) + [_ask_next(st, schema)])))
+        parts = _after(st, schema, asked_id) + _noted(st, items)
+        st.messages.append(Message(role="assistant", content="\n\n".join(parts + [_ask_next(st, schema)])))
         return warnings
 
     # B) typed reply: rules decide navigation; the model (or the rules, without it) labels the rest
@@ -135,17 +142,17 @@ def handle(st: IntakeState, schema: Schema, user_text: str = "", use_llm: bool =
         st.messages.append(Message(role="assistant", content=_ask_next(st, schema)))
         return warnings
 
+    if kind == "legal_question" and asked_id == "open_items":
+        kind = "answered"                             # this question exists to collect questions for the attorney
     _snapshot(st, asked_id)
-    n_items = len(st.attorney_items)
+    items = list(st.attorney_items)
     record_reply(st, schema, asked_id, user_text, kind)
     refresh(st, schema)
     parts = []
     if kind == "legal_question":
         parts.append(LEGAL_NOTICE)
     else:
-        parts += _after(st, schema, asked_id)
-        if kind == "answered" and any(x.startswith("Client question") for x in st.attorney_items[n_items:]):
-            parts.append("I've also noted your question for the attorney.")
+        parts += _after(st, schema, asked_id) + _noted(st, items)
     parts.append(_ask_next(st, schema, same_as=asked_id if kind == "legal_question" else None))
     st.messages.append(Message(role="assistant", content="\n\n".join(parts)))
     return warnings

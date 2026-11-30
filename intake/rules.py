@@ -175,7 +175,7 @@ def question_for(f: FieldDef, fs: FieldState) -> str:
     if fs.status == "vague":
         if fs.note == "unmatched_option":
             return f"I couldn't match that to one of the options. {q}"
-        return f"One thing is missing ({fs.note}). {q}"
+        return f"I still need this: {fs.note}. {q}"
     return q
 
 
@@ -219,9 +219,15 @@ NO_CONTENT = re.compile(r"^\W*(ok|okay|sure|fine|alright|decide( it)? now|i('ll|
                         r"i can answer( it| that)?( now)?)\W*$", re.I)
 LEAVE = re.compile(r"leave (it|this|that) (open|pending|to|for|with)|(attorney|lawyer|firm) (can |should |to )?(decide|choose|advise)|"
                    r"up to (the|you|your)", re.I)
+SAME = re.compile(r"^\W*(the )?same( as (above|before|that|the (company|other) (address|name|one)))?\W*$", re.I)
 # Reply to the closing questions that adds nothing ("No, thanks"); anything else is a request to the attorney.
 NOTHING_TO_ADD = re.compile(r"^\W*(no|nope|none|nothing|n/?a|not really|that's (it|all)|all good)\b"
                             r"(?!.*\b(but|except|however|whether|how|what|should)\b).{0,40}$", re.I)
+
+
+# The client did not understand the question.
+CONFUSED = re.compile(r"what do you mean|what does (that|this|it) mean|(don'?t|do not) understand|"
+                      r"\b(no idea|not sure|don'?t know) what\b.{0,60}\b(is|are|means?)\b|what('s| is| are) (a|an|the|that|this)\b", re.I)
 
 
 def classify_reply_meta(text: str) -> str | None:
@@ -238,6 +244,8 @@ def classify_reply_rules(text: str, schema: Schema) -> str:
     meta = classify_reply_meta(t)
     if meta:
         return meta
+    if CONFUSED.search(t) and len(t) < 120:
+        return "off_topic"
     if schema.advice_re and schema.advice_re.search(t) and "?" in t:
         return "legal_question"
     if (schema.undecided_re and schema.undecided_re.search(t)) or LEAVE.search(t):
@@ -247,9 +255,14 @@ def classify_reply_rules(text: str, schema: Schema) -> str:
 
 # ---------------- recording an answer ----------------
 
+QUESTION_START = re.compile(r"^(and |also |so |but |or )?(can|could|should|shall|do|does|did|is|are|was|will|would|may|must|"
+                            r"what|which|how|when|where|who|why|whether)\b", re.I)
+
+
 def _client_questions(text: str) -> list[str]:
+    """Sentences that are worded as questions ("Should we ...?"), not trailing doubts ("CEO, I guess?")."""
     parts = re.split(r"(?<=[.?!])\s+", " ".join(text.split()))
-    return [p for p in parts if p.endswith("?") and len(p) > 6]
+    return [p for p in parts if p.endswith("?") and QUESTION_START.search(p) and not CONFUSED.search(p)]
 
 
 def _flag(st: IntakeState, item: str) -> None:
@@ -266,9 +279,10 @@ def _flag_from_text(st: IntakeState, schema: Schema, f: FieldDef, text: str, wha
         _flag(st, f"Client note ({f.label}): {text.strip()}")
 
 
-def _keep_history(fs: FieldState) -> None:
-    if fs.value not in EMPTY or fs.status != "missing":
-        fs.history.append({"value": fs.value, "detail": fs.detail, "status": fs.status, "source": fs.source})
+def _keep_history(f: FieldDef, fs: FieldState) -> None:
+    if fs.status == "filled":
+        text = " — ".join(x for x in (value_text(f, fs), fs.detail or "") if x)
+        fs.history.append({"value": fs.value, "value_text": text, "status": fs.status, "source": fs.source})
 
 
 def _match_option(f: FieldDef, text: str) -> str | None:
@@ -276,7 +290,12 @@ def _match_option(f: FieldDef, text: str) -> str | None:
     exact = [o for o in f.options if o.lower() == low.strip()]
     if exact:
         return exact[0]
-    hits = [o for o in f.options if re.search(r"\b" + re.escape(o.lower().split(" /")[0]) + r"\b", low)]
+    lead = re.match(r"\W*(yes|yep|yeah|no|nope)\b(?!\s+(idea|clue|sure)\b)\s*([,.;:!—-]|$)", low)
+    if lead:
+        word = "yes" if lead.group(1).startswith("y") else "no"
+        return next((o for o in f.options if o.lower() == word), None)
+    hits = [o for o in f.options if o.lower() not in ("yes", "no")
+            and re.search(r"\b" + re.escape(o.lower().split(" /")[0]) + r"\b", low)]
     if not hits:                                    # "the firm can arrange it" -> "Please have the firm arrange one"
         words = set(re.findall(r"[a-z]{4,}", low))
         scored = [(len(words & set(re.findall(r"[a-z]{4,}", o.lower()))), o) for o in f.options]
@@ -305,12 +324,16 @@ def record_reply(st: IntakeState, schema: Schema, field_id: str, text: str, kind
     src = f"chat:turn{st.turn}"
     if field_id == "open_items" and kind != "undecided" and not NOTHING_TO_ADD.search(text):
         _flag(st, f"Client asks for advice: {text}")
+    if SAME.search(text) and suggestion_for(f, st, schema):
+        text = suggestion_for(f, st, schema)
     _flag_from_text(st, schema, f, text)
-    _keep_history(fs)
+    _keep_history(f, fs)
     fs.evidence, fs.source = text, src
     if kind == "undecided":
         fs.status = "undecided"
         fs.note = "left_for_attorney" if LEAVE.search(text) else None
+        if f.kind != "choice":
+            fs.value, fs.detail = text, None            # keep what was said; the status marks it as still open
         return
     if f.kind == "choice":
         option = _match_option(f, text)
@@ -334,7 +357,7 @@ def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) 
     f, fs = schema.by_id[field_id], st.fields[field_id]
     note = str(answer.get("note") or "").strip()
     src = f"button:turn{st.turn}"
-    _keep_history(fs)
+    _keep_history(f, fs)
     fs.evidence, fs.source, fs.client_note = None, src, note or None
     if answer.get("attorney") or answer.get("undecided"):
         fs.status = "undecided"
@@ -353,13 +376,15 @@ def record_answer(st: IntakeState, schema: Schema, field_id: str, answer: dict) 
         rows = [{k: str(r.get(k) or "").strip() for k in keys} for r in answer.get("rows") or []]
         rows = [r for r in rows if any(r.values())]
         fs.value, fs.detail = rows, None
-        missing = [c["label"].lower() for c in f.columns if c.get("required") and any(not r[c["key"]] for r in rows)]
+        first = f.columns[0]["key"]
+        missing = [f"{c['label'].lower()} for {r[first] or f'row {i}'}" for i, r in enumerate(rows, 1)
+                   for c in f.columns if c.get("required") and not r[c["key"]]]
         if not rows and f.tier == "once":
             fs.value, fs.status, fs.note = "None", "filled", None
         elif not rows:
             fs.value, fs.status, fs.note = None, "missing", None
         elif missing:
-            fs.status, fs.note = "vague", f"{' and '.join(missing)} for every row"
+            fs.status, fs.note = "vague", "; ".join(missing)
         else:
             fs.status, fs.note = "filled", None
         shown = value_text(f, fs) or "(nothing entered)"
